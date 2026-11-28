@@ -16,6 +16,13 @@ they use the KVM microVMs from `mySandbox`.
     grafana/
     prometheus/
     secrets/         # generated Grafana admin password, never committed
+  ocr-lab/           # CPU-first OCR benchmark, dashboard, docs, marketing
+    compose.yaml
+    Dockerfile
+    src/
+    web/
+    docs-site/
+    site/
 ```
 
 Images and layers stay in `/var/lib/docker` on the ext4 root. Do not move the
@@ -30,6 +37,16 @@ module (`tank-index.nix`), so it normally needs no manual step. It mounts
 embeddings, and exposes Grafana on `127.0.0.1:3000` and MCP on
 `127.0.0.1:9109`. See [`docs/tank-index.md`](../docs/tank-index.md) for the
 formats, metrics, MCP tools, password location and manual commands.
+
+### OCR Lab
+
+`ocr-lab/` is the CPU-first OCR benchmark. The `myOcrLab` module
+(`ocr-lab.nix`) copies it to `/var/lib/projects/ocr-lab`, mounts `/mnt/tank`
+read-only and publishes the dashboard, docs and marketing site on
+`127.0.0.1:8790` through a loopback proxy. It does not replace the tank index;
+it measures engines and exports measured preferences back to the index. See
+[`docs/ocr-lab.md`](../docs/ocr-lab.md) and
+[`ocr-lab/README.md`](../ocr-lab/README.md).
 
 ## Commands
 

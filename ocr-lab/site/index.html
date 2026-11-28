@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OCR Lab — find the right OCR for every page</title>
+    <meta
+      name="description"
+      content="CPU-first OCR benchmarking on your own documents. Compare Tesseract, OCRia, MiniCPM and combinations with quality, latency and reference coverage you can defend."
+    />
+    <meta name="theme-color" content="#f4f0e8" />
+    <meta property="og:title" content="OCR Lab — find the right OCR for every page" />
+    <meta
+      property="og:description"
+      content="A local, CPU-first benchmark for OCR engines and combinations. Read-only corpus, layered references, no cloud calls."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="logo" href="/" aria-label="OCR Lab home">
+        <span class="logo-mark">OCR<span>/</span></span>
+        <span class="logo-word">LAB</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#why">Why</a>
+        <a href="#measure">Measure</a>
+        <a href="#engines">Engines</a>
+        <a href="#studio">Studio</a>
+        <a href="#method">Method</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <div class="header-actions">
+        <a class="text-link" href="/docs/">Documentation ↗</a>
+        <a class="button button-dark" href="/app/">Open dashboard</a>
+      </div>
+      <button class="menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">
+        <span></span><span></span>
+      </button>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">CPU-first OCR benchmarking</p>
+          <h1>Not every page<br />needs the<br /><em>biggest</em> model.</h1>
+          <p class="hero-lede">
+            OCR Lab runs on your machine, reads your documents read-only, and tells you
+            which OCR engine is actually worth its latency. Quality, quantity and
+            combinations — measured on <strong>your</strong> pages, not a vendor deck.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-accent" href="/app/">Open the dashboard</a>
+            <a class="button button-quiet" href="#method">How it measures</a>
+          </div>
+          <p class="hero-note">
+            No GPU. No cloud API. No writes to <code>/mnt/tank</code>.
+          </p>
+        </div>
+        <div class="hero-panel" aria-label="OCR Lab run status">
+          <div class="panel-top">
+            <span class="panel-dot"></span>
+            <span>run.status</span>
+            <span class="panel-id">#cpu-001</span>
+          </div>
+          <div class="panel-title">invoice-batch / 12 pages</div>
+          <div class="engine-row">
+            <div>
+              <strong>Tesseract 5</strong>
+              <span>baseline · CLI</span>
+            </div>
+            <span class="pill pill-green">ready</span>
+            <span class="panel-metric">188 ms/page</span>
+          </div>
+          <div class="engine-row">
+            <div>
+              <strong>OCRia-nano-1</strong>
+              <span>8.1M · HF bridge</span>
+            </div>
+            <span class="pill pill-amber">opt-in</span>
+            <span class="panel-metric">awaiting model</span>
+          </div>
+          <div class="engine-row">
+            <div>
+              <strong>MiniCPM-OCR 1.0</strong>
+              <span>1.3B · Ollama</span>
+            </div>
+            <span class="pill pill-amber">opt-in</span>
+            <span class="panel-metric">CPU small</span>
+          </div>
+          <div class="engine-row muted-row">
+            <div>
+              <strong>Unlimited-OCR 2</strong>
+              <span>CUDA + SGLang</span>
+            </div>
+            <span class="pill pill-red">skipped</span>
+            <span class="panel-metric">no CPU path</span>
+          </div>
+          <div class="panel-foot">
+            <span>reference: auto</span>
+            <span>strategies: best-jev · consensus · cascade</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="ticker" aria-label="Principles">
+        <span>0 cloud calls</span>
+        <span>1 read-only mount</span>
+        <span>layered references</span>
+        <span>quality × quantity</span>
+        <span>combinations, not vibes</span>
+      </section>
+
+      <section id="why" class="section split">
+        <div>
+          <p class="eyebrow">The blind spot</p>
+          <h2>OCR output looks the same when it is wrong.</h2>
+        </div>
+        <div class="prose">
+          <p>
+            A scanned invoice, a contract, a table of numbers. The model returns clean,
+            confident Markdown. Most of the time it is right. Sometimes a digit moves, a
+            row collapses, a formula becomes punctuation. You cannot tell from the output.
+          </p>
+          <p>
+            OCR Lab makes the difference visible before you put an engine into production.
+            It benchmarks the current Tesseract path and the new CPU-feasible models on the
+            same pages, with the same references, and reports where each one breaks.
+          </p>
+          <div class="quote">
+            <p>“Consensus is agreement, not accuracy. The dashboard never confuses the two.”</p>
+            <span>Design rule #2</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="measure" class="section">
+        <p class="eyebrow">What gets measured</p>
+        <h2 class="section-title">Quality you can defend.<br />Quantity you can plan with.</h2>
+        <div class="metric-grid">
+          <article class="metric-card">
+            <span class="metric-num">01</span>
+            <h3>Quality</h3>
+            <p>CER, WER, exact match, line F1 and a table-cell F1 proxy. Scores are tied to a labelled reference source.</p>
+            <div class="chips"><span>CER</span><span>WER</span><span>line F1</span><span>table F1</span></div>
+          </article>
+          <article class="metric-card">
+            <span class="metric-num">02</span>
+            <h3>Quantity</h3>
+            <p>p50/p95 latency, pages per minute, characters per second, quality per second, errors and empty output.</p>
+            <div class="chips"><span>p50 / p95</span><span>pages/min</span><span>quality/s</span></div>
+          </article>
+          <article class="metric-card">
+            <span class="metric-num">03</span>
+            <h3>Strengths</h3>
+            <p>Break results down by page class — tables, formulas, dense text, short fields, scans — to find the pages each engine owns.</p>
+            <div class="chips"><span>tables</span><span>formulas</span><span>scans</span><span>dense</span></div>
+          </article>
+          <article class="metric-card">
+            <span class="metric-num">04</span>
+            <h3>Combinations</h3>
+            <p>Grade candidates with Jev, take the consensus medoid, cascade cheap → expensive, or use the PDF text layer first.</p>
+            <div class="chips"><span>best-jev</span><span>consensus</span><span>cascade</span><span>digital-first</span></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="studio" class="section studio-section">
+        <div class="studio-copy">
+          <p class="eyebrow">The pipeline studio</p>
+          <h2>A canvas.<br />Not a config file.</h2>
+          <p class="prose">
+            Build the OCR pipeline as a graph: source, reference, engines, scorer,
+            combination, output. Drag it, fork it, wire a different path. The server
+            validates every edge before it runs.
+          </p>
+          <ul class="studio-list">
+            <li><span>01</span><div><strong>Fork any template</strong><small>Baseline, CPU matrix, cascade, digital-first, consensus trio.</small></div></li>
+            <li><span>02</span><div><strong>Simulate on real pages</strong><small>Bounded, read-only, with quality/latency on every node.</small></div></li>
+            <li><span>03</span><div><strong>Test the behavior</strong><small>Assertions for errors, quality, coverage and node success.</small></div></li>
+          </ul>
+          <a class="button button-accent" href="/app/#/pipelines">Open the studio</a>
+        </div>
+        <div class="studio-visual" aria-label="Pipeline canvas illustration">
+          <svg class="studio-wires" viewBox="0 0 620 420" preserveAspectRatio="none">
+            <path d="M122 100 C 160 100, 160 100, 196 100" />
+            <path d="M336 100 C 372 100, 372 100, 406 100" />
+            <path d="M336 100 C 372 100, 372 40, 406 40" />
+            <path d="M336 100 C 372 100, 372 160, 406 160" />
+            <path d="M456 100 C 492 100, 492 100, 526 100" />
+          </svg>
+          <div class="studio-node n-source"><span>▤ SOURCE</span><strong>Corpus sample</strong><small>/mnt/tank · ro</small><em class="ok">92%</em></div>
+          <div class="studio-node n-ref"><span>≋ REFERENCE</span><strong>Sidecar</strong><small>auto</small><em>1.0</em></div>
+          <div class="studio-node n-engine1"><span>◈ ENGINE</span><strong>Tesseract 5</strong><small>188 ms</small><em class="ok">81.7%</em></div>
+          <div class="studio-node n-engine2"><span>◈ ENGINE</span><strong>MiniCPM</strong><small>3.4 s</small><em class="ok">94.1%</em></div>
+          <div class="studio-node n-combine"><span>⌁ COMBINE</span><strong>Best Jev</strong><small>threshold 0.8</small><em class="ok">94.1%</em></div>
+          <div class="studio-node n-output"><span>↳ OUTPUT</span><strong>Final text</strong><small>page 12</small><em>ok</em></div>
+          <div class="studio-toolbar"><span>● simulate</span><span>✓ tests 3/3</span><span>v4</span></div>
+        </div>
+      </section>
+
+      <section class="section dark-section">
+        <div class="dark-copy">
+          <p class="eyebrow">Reference discipline</p>
+          <h2>Three references.<br />Clearly labelled.</h2>
+          <p>
+            Most OCR benchmarks quietly assume ground truth. Your pool mostly does not have
+            it. OCR Lab resolves a reference in a fixed order and stores the source with
+            every score.
+          </p>
+          <ol class="reference-list">
+            <li><span>1</span><div><strong>Sidecar ground truth</strong><small><code>.gt.md</code> / <code>.gt.txt</code> next to the file, or per-page <code>.p0001.gt.md</code>.</small></div></li>
+            <li><span>2</span><div><strong>PDF text layer</strong><small>Used only when the extracted text passes a usability check.</small></div></li>
+            <li><span>3</span><div><strong>Cross-engine consensus</strong><small>Recorded as agreement. Excluded from the absolute quality leaderboard.</small></div></li>
+          </ol>
+        </div>
+        <div class="reference-visual" aria-hidden="true">
+          <div class="ref-card">
+            <span class="ref-tag">sidecar</span>
+            <strong>invoice.pdf.gt.md</strong>
+            <div class="ref-lines"><i></i><i></i><i class="short"></i></div>
+            <span class="ref-score">CER 0.8%</span>
+          </div>
+          <div class="ref-card offset">
+            <span class="ref-tag">pdf-text-layer</span>
+            <strong>digital.pdf / page 2</strong>
+            <div class="ref-lines"><i></i><i class="short"></i><i></i></div>
+            <span class="ref-score">usable</span>
+          </div>
+          <div class="ref-card faint">
+            <span class="ref-tag">consensus</span>
+            <strong>3 engines agree</strong>
+            <div class="ref-lines"><i></i><i></i><i></i></div>
+            <span class="ref-score">agreement only</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="engines" class="section">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">The roster</p>
+            <h2 class="section-title">Everything local.<br />Nothing pretending.</h2>
+          </div>
+          <p class="section-note">
+            CPU feasibility is a first-class field. If an upstream release has no CPU path,
+            it is documented and skipped — not replaced with a different implementation.
+          </p>
+        </div>
+        <div class="engine-table-wrap">
+          <table class="engine-table">
+            <thead>
+              <tr>
+                <th>Engine</th>
+                <th>Parameters</th>
+                <th>CPU path</th>
+                <th>Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Tesseract 5</strong><span>current tank-index baseline</span></td>
+                <td>—</td>
+                <td><span class="tag green">native</span></td>
+                <td>Fast baseline; always installed.</td>
+              </tr>
+              <tr>
+                <td><strong>OCRia-nano-1</strong><span>8.1M open weights</span></td>
+                <td>8.1M</td>
+                <td><span class="tag green">native</span></td>
+                <td>Small page parser through the HF bridge.</td>
+              </tr>
+              <tr>
+                <td><strong>OCRia-1</strong><span>flagship document VLM</span></td>
+                <td>4B</td>
+                <td><span class="tag amber">experimental</span></td>
+                <td>Opt-in Ollama/llama.cpp batch runs.</td>
+              </tr>
+              <tr>
+                <td><strong>MiniCPM-OCR 1.0</strong><span>document parser</span></td>
+                <td>1.3B</td>
+                <td><span class="tag green">small</span></td>
+                <td>GGUF / Ollama whole-page parsing.</td>
+              </tr>
+              <tr>
+                <td><strong>MiniCPM-OCR Jev</strong><span>quality judge</span></td>
+                <td>2B</td>
+                <td><span class="tag green">small</span></td>
+                <td>Grades candidates; powers best-jev and cascade.</td>
+              </tr>
+              <tr class="skipped">
+                <td><strong>Unlimited-OCR 2</strong><span>unlimited-horizon parser</span></td>
+                <td>—</td>
+                <td><span class="tag red">not feasible</span></td>
+                <td>Needs CUDA + custom SGLang; skipped by policy.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="method" class="section split method">
+        <div>
+          <p class="eyebrow">A run, end to end</p>
+          <h2>Scan. Select. Compare.</h2>
+          <p class="prose">
+            The corpus is a read-only index of the pool. Page renders and results live in a
+            separate data volume. Every run freezes its file selection, engine list,
+            strategies, DPI and reference mode, so a result can be reproduced or challenged.
+          </p>
+          <a class="button button-accent" href="/docs/">Read the method</a>
+        </div>
+        <div class="steps">
+          <div class="step">
+            <span>01</span>
+            <div><strong>Scan</strong><p>Walk <code>/mnt/tank</code> read-only. Skip credential paths, snapshots and symlinks. Bound the sample.</p></div>
+          </div>
+          <div class="step">
+            <span>02</span>
+            <div><strong>Benchmark</strong><p>Run each engine on the same pages. Store text, latency, errors, Jev scores and the effective reference.</p></div>
+          </div>
+          <div class="step">
+            <span>03</span>
+            <div><strong>Decide</strong><p>Compare the Pareto frontier, per-page classes, combinations and failure modes. Export JSON or CSV.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section safety">
+        <div class="safety-mark">RO</div>
+        <div>
+          <p class="eyebrow">Read-only by construction</p>
+          <h2>Your documents stay your documents.</h2>
+          <p>
+            The Docker mount is <code>:ro</code>. The scanner rejects symlinks and path
+            traversal. OCR runs against a rendered page in the data volume, never against a
+            writable corpus. The MCP/index stack keeps its own read-only posture.
+          </p>
+        </div>
+        <ul class="safety-list">
+          <li><span>01</span>Kernel-enforced read-only mount</li>
+          <li><span>02</span>No cloud endpoints by default</li>
+          <li><span>03</span>Loopback API, optional bearer token</li>
+          <li><span>04</span>Sensitive outputs withheld by filter</li>
+        </ul>
+      </section>
+
+      <section id="faq" class="section faq">
+        <p class="eyebrow">Questions worth asking</p>
+        <h2 class="section-title">The honest FAQ.</h2>
+        <div class="faq-grid">
+          <details>
+            <summary>Can it run on a laptop CPU?</summary>
+            <p>Tesseract and OCRia-nano-1 are the CPU-native paths. MiniCPM-OCR and Jev run through Ollama/llama.cpp. OCRia-1 (4B) is possible but explicitly experimental: expect minutes per page and 6–10 GB of RAM.</p>
+          </details>
+          <details>
+            <summary>Why skip Unlimited-OCR 2?</summary>
+            <p>The published serving path requires NVIDIA CUDA and a customized SGLang wheel with sparse-attention kernels. There is no supported CPU backend, so benchmarking a different implementation would be dishonest.</p>
+          </details>
+          <details>
+            <summary>What if my documents have no ground truth?</summary>
+            <p>Add sidecars, use digital PDFs with a text layer, or run cross-engine consensus. Consensus is labelled and excluded from absolute quality rankings. Quantity metrics still work without any reference.</p>
+          </details>
+          <details>
+            <summary>Is “best-jev” a production strategy?</summary>
+            <p>Only if you can afford the scorer latency. The dashboard reports scorer time inside the combination latency. Cascade is simulated post-hoc; the docs explain how to deploy the selected order.</p>
+          </details>
+          <details>
+            <summary>Does it send anything to Hugging Face or Ollama cloud?</summary>
+            <p>Runtime inference is local. Model weights may need a one-time download into the local cache; that is a deployment step, not a per-page call. Non-local engine URLs are rejected unless explicitly allowed.</p>
+          </details>
+          <details>
+            <summary>Can it write to /mnt/tank?</summary>
+            <p>No. The compose file mounts the pool read-only, the application never writes there, and the scanner opens files with read-only descriptors. The only writes are to the OCR Lab data volume.</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="cta">
+        <p class="eyebrow">Start with the corpus you already have</p>
+        <h2>Find the page where the cheap model wins.</h2>
+        <div class="cta-actions">
+          <a class="button button-accent" href="/app/">Open the dashboard</a>
+          <a class="button button-quiet" href="/docs/">Read the docs</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-brand">
+        <span class="logo-mark">OCR<span>/</span></span>
+        <p>CPU-first document intelligence.<br />Built for the local machine.</p>
+      </div>
+      <div class="footer-links">
+        <div><strong>Product</strong><a href="/app/">Dashboard</a><a href="/docs/">Documentation</a><a href="/docs/engines/">Engines</a></div>
+        <div><strong>Method</strong><a href="/docs/benchmarking/metrics">Metrics</a><a href="/docs/benchmarking/references">References</a><a href="/docs/benchmarking/strategies">Strategies</a><a href="/docs/guides/pipeline-studio">Pipeline studio</a></div>
+        <div><strong>Operations</strong><a href="/docs/guides/deployment">Deployment</a><a href="/docs/guides/security">Security</a><a href="/docs/reference/api">API</a></div>
+      </div>
+      <p class="footer-note">OCR Lab is a local evaluation tool. Model names and weights belong to their respective projects. No benchmark number on this page is a claim about your corpus.</p>
+    </footer>
+
+    <script src="/site.js"></script>
+  </body>
+</html>

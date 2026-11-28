@@ -34,6 +34,10 @@ myTankIndex = {
   aiOcr = true;         # slowest phase; disable to finish text/docs sooner
   aiSensitiveFilter = true;
   aiMaxFileMB = 100;
+  # Optional: call OCR Lab for page OCR; Tesseract stays the fallback.
+  # aiOcrProvider = "ocrlab";
+  # aiOcrUrl = "http://ocr-lab:8790";
+  # aiOcrEngine = "tesseract";
 };
 ```
 
@@ -363,6 +367,12 @@ The NixOS options are in the example above. Compose also accepts:
 | `AI_EXTRACT` | `1` | Extract content and metadata |
 | `AI_EMBED` | `1` | Build local embeddings |
 | `AI_OCR` | `1` | Tesseract OCR for images/scanned PDFs |
+| `AI_OCR_PROVIDER` | `tesseract` | `tesseract`, or `ocrlab` to call the local OCR Lab |
+| `AI_OCR_URL` | `http://ocr-lab:8790` | OCR Lab endpoint for the opt-in provider |
+| `AI_OCR_ENGINE` | `tesseract` | Engine id sent to OCR Lab |
+| `AI_OCR_TOKEN` | — | Optional bearer token for OCR Lab |
+| `AI_OCR_LAB_TIMEOUT` | `300` | Per-page HTTP timeout for OCR Lab |
+| `AI_OCR_LAB_FALLBACK` | `1` | Fall back to Tesseract when OCR Lab is unreachable |
 | `AI_SENSITIVE_FILTER` | `1` | Skip/purge credential-looking content (private keys, PIN/TAN, passwords, card data) |
 | `AI_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Embedding model (baked into the image) |
 | `AI_MAX_FILE_BYTES` | `104857600` | Content extraction limit (media metadata and SQLite schemas still read) |

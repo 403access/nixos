@@ -1,0 +1,41 @@
+{
+  "name": "ocr-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CPU-first OCR benchmarking lab for /mnt/tank: benchmark, combine and document OCR engines.",
+  "scripts": {
+    "dev": "bun run scripts/dev.ts",
+    "dev:server": "bun --watch src/index.ts",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "bun run src/index.ts",
+    "cli": "bun run src/cli.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
+    "test": "bun test",
+    "docs:install": "cd docs-site && bun install",
+    "docs:dev": "cd docs-site && bun run start",
+    "docs:build": "cd docs-site && bun run build",
+    "check:docs": "cd docs-site && bun run typecheck",
+    "demo": "bun run scripts/demo.ts",
+    "docs:typecheck": "cd docs-site && bun run typecheck",
+    "check": "bun run typecheck && bun test && bun run docs:typecheck",
+    "demo:serve": "OCR_LAB_TANK=$PWD/demo-corpus OCR_LAB_DATA=$PWD/data-demo OCR_LAB_DB=$PWD/data-demo/ocr-lab.db OCR_LAB_CACHE=$PWD/data-demo/pages OCR_LAB_TESSERACT_LANGS=eng OCR_LAB_SENSITIVE_FILTER=0 bun run src/index.ts"
+  },
+  "dependencies": {
+    "@xyflow/react": "^13.0.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  },
+  "engines": {
+    "bun": ">=1.2"
+  }
+}

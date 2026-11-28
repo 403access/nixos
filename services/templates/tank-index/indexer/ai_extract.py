@@ -8,6 +8,7 @@ starts when an optional extractor is unavailable.
 
 from __future__ import annotations
 
+import base64
 import email
 import email.policy
 import json
@@ -19,6 +20,8 @@ import sqlite3
 import subprocess
 import tarfile
 import tempfile
+import urllib.error
+import urllib.request
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -280,8 +283,10 @@ def _pdf(path: str, cfg: AISettings) -> Extraction:
 
 
 def _ocr_pdf(path: str, pages: int, cfg: AISettings):
-    if not _which("pdftoppm") or not _which("tesseract"):
-        return "", False, ["pdftoppm/tesseract not installed"]
+    if not _which("pdftoppm"):
+        return "", False, ["pdftoppm not installed"]
+    if cfg.ocr_provider == "tesseract" and not _which("tesseract"):
+        return "", False, ["tesseract not installed"]
     limit = min(pages, cfg.ocr_max_pages)
     parts: list[str] = []
     notes: list[str] = []
@@ -317,7 +322,44 @@ def _ocr_pdf(path: str, pages: int, cfg: AISettings):
     return "\n".join(parts), used, notes
 
 
+def _ocr_lab(path: str, cfg: AISettings) -> str:
+    """Send one rendered page to OCR Lab, read-only and loopback by default."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+        if not data or len(data) > 40 * 1024 * 1024:
+            return ""
+        payload = json.dumps(
+            {
+                "engine": cfg.ocr_lab_engine,
+                "imageBase64": base64.b64encode(data).decode("ascii"),
+                "mime": "image/png" if path.lower().endswith(".png") else "image/jpeg",
+            }
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if cfg.ocr_lab_token:
+            headers["Authorization"] = "Bearer " + cfg.ocr_lab_token
+        request = urllib.request.Request(
+            cfg.ocr_lab_url + "/api/ocr",
+            data=payload,
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=cfg.ocr_lab_timeout) as response:
+            body = json.loads(response.read().decode("utf-8"))
+        text = body.get("text")
+        return text if isinstance(text, str) else ""
+    except Exception:  # noqa: BLE001 - the lab is optional; fall back below
+        return ""
+
+
 def _tesseract(path: str, cfg: AISettings) -> str:
+    if cfg.ocr_provider == "ocrlab":
+        text = _ocr_lab(path, cfg)
+        if text.strip():
+            return text
+        if not cfg.ocr_lab_fallback:
+            return ""
     for langs in (cfg.ocr_langs, "eng"):
         try:
             result = _run(

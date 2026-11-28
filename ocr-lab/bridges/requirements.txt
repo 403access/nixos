@@ -1,0 +1,8 @@
+# CPU-only bridge for Hugging Face OCR models such as OCRia-nano-1.
+# Install with: pip install --index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+torch>=2.4
+transformers>=4.52
+accelerate>=1.0
+pillow>=10.4
+sentencepiece>=0.2
+protobuf>=5.28

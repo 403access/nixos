@@ -86,6 +86,11 @@ on that network to query it. MCP is the published loopback endpoint.
 | `AI_EXTRACT` | `1` | Extract content and metadata |
 | `AI_EMBED` | `1` | Build local embeddings |
 | `AI_OCR` | `1` | OCR images and scanned PDFs |
+| `AI_OCR_PROVIDER` | `tesseract` | `tesseract` or `ocrlab` (local evaluation service) |
+| `AI_OCR_URL` | `http://ocr-lab:8790` | OCR Lab endpoint for the opt-in provider |
+| `AI_OCR_ENGINE` | `tesseract` | Engine id sent to OCR Lab |
+| `AI_OCR_TOKEN` | — | Optional bearer token for OCR Lab |
+| `AI_OCR_LAB_FALLBACK` | `1` | Fall back to Tesseract when OCR Lab is down |
 | `AI_SENSITIVE_FILTER` | `1` | Skip/purge credential-looking content |
 | `AI_MODEL` | multilingual MiniLM | Embedding model baked into the image |
 | `AI_MAX_FILE_BYTES` | `104857600` | Content extraction limit |

@@ -70,6 +70,7 @@
       ./sandbox
       ./services
       ./tank-index.nix
+      ./ocr-lab.nix
     ];
 
   # Choose the desktop profile.  `xfce` preserves the original setup;
@@ -108,6 +109,20 @@
     aiOcr = true;
     aiSensitiveFilter = true;
     aiMaxFileMB = 100;
+  };
+
+  # CPU-first OCR benchmark on the same read-only pool. The dashboard, docs and
+  # marketing site share 127.0.0.1:8790. Model engines are opt-in; Tesseract is
+  # the always-available baseline.
+  myOcrLab = {
+    enable = true;
+    tankPath = "/mnt/tank";
+    port = 8790;
+    tesseractLangs = "eng+deu";
+    minicpm = false;
+    jev = false;
+    ocria = false;
+    ocriaNano = false;
   };
 
   nixpkgs.config.allowUnfree = true;

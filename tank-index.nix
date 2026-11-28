@@ -99,6 +99,28 @@ in
       description = "Maximum file size for content extraction (media metadata is still read).";
     };
 
+    aiOcrProvider = lib.mkOption {
+      type = lib.types.enum [ "tesseract" "ocrlab" ];
+      default = "tesseract";
+      description = ''
+        OCR backend. `ocrlab` sends each rendered page to the local OCR Lab
+        HTTP API and falls back to Tesseract when it is unreachable. The two
+        containers must share a Docker network for this to resolve.
+      '';
+    };
+
+    aiOcrUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "http://ocr-lab:8790";
+      description = "OCR Lab base URL for the opt-in provider.";
+    };
+
+    aiOcrEngine = lib.mkOption {
+      type = lib.types.str;
+      default = "tesseract";
+      description = "Engine id sent to OCR Lab when aiOcrProvider = ocrlab.";
+    };
+
     tankPath = lib.mkOption {
       type = lib.types.str;
       default = "/mnt/tank";
@@ -135,6 +157,10 @@ in
         AI_EXTRACT = if cfg.aiExtract then "1" else "0";
         AI_EMBED = if cfg.aiEmbed then "1" else "0";
         AI_OCR = if cfg.aiOcr then "1" else "0";
+        AI_OCR_PROVIDER = cfg.aiOcrProvider;
+        AI_OCR_URL = cfg.aiOcrUrl;
+        AI_OCR_ENGINE = cfg.aiOcrEngine;
+        AI_OCR_LAB_FALLBACK = "1";
         AI_SENSITIVE_FILTER = if cfg.aiSensitiveFilter then "1" else "0";
         AI_MAX_FILE_BYTES = toString (cfg.aiMaxFileMB * 1024 * 1024);
       };

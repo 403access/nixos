@@ -1,0 +1,43 @@
+{
+  "_comment": "Copy to ocr-lab.config.json and set OCR_LAB_CONFIG=/path/to/ocr-lab.config.json. The array is merged by engine id.",
+  "engines": [
+    {
+      "id": "tesseract",
+      "enabled": true,
+      "langs": "eng+deu"
+    },
+    {
+      "id": "ocria-nano-1",
+      "enabled": true,
+      "baseUrl": "http://127.0.0.1:8081",
+      "model": "llamaindex/OCRia-nano-1",
+      "timeoutMs": 300000
+    },
+    {
+      "id": "ocria-1",
+      "enabled": false,
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "model": "ocria-1",
+      "timeoutMs": 1800000
+    },
+    {
+      "id": "minicpm-ocr-1",
+      "enabled": true,
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "model": "minicpm-ocr:latest",
+      "timeoutMs": 1200000
+    },
+    {
+      "id": "minicpm-jev",
+      "enabled": true,
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "model": "minicpm-ocr-jev:latest",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "unlimited-ocr-2",
+      "enabled": false,
+      "reason": "Upstream requires CUDA and a customized SGLang wheel; no CPU path is published."
+    }
+  ]
+}

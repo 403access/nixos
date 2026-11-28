@@ -1,0 +1,150 @@
+# OCR Lab: read-only corpus, local CPU inference, one loopback port.
+#
+# The app sits on an internal network with no egress. A socat proxy publishes
+# 127.0.0.1:${OCR_LAB_PUBLISH_PORT}. Optional profiles add local CPU model
+# servers on the same internal network:
+#
+#   docker compose --profile cpu-models up -d
+#   docker compose --profile ocria-nano up -d --build
+name: ocr-lab
+
+services:
+  ocr-lab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SITE_URL: ${OCR_LAB_SITE_URL:-http://127.0.0.1:8790}
+        SITE_BASE_URL: /docs/
+    image: ocr-lab:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "0:0"
+    pids_limit: 256
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      OCR_LAB_HOST: 0.0.0.0
+      OCR_LAB_TRUST_PROXY: "1"
+      OCR_LAB_PORT: "8790"
+      OCR_LAB_TANK: /tank
+      OCR_LAB_DATA: /data
+      OCR_LAB_DB: /data/ocr-lab.db
+      OCR_LAB_CACHE: /data/pages
+      OCR_LAB_TESSERACT: ${OCR_LAB_TESSERACT:-1}
+      OCR_LAB_TESSERACT_LANGS: ${OCR_LAB_TESSERACT_LANGS:-eng+deu}
+      OCR_LAB_OCRIA_NANO: ${OCR_LAB_OCRIA_NANO:-0}
+      OCR_LAB_OCRIA_NANO_URL: ${OCR_LAB_OCRIA_NANO_URL:-http://ocria-nano:8081}
+      OCR_LAB_OCRIA_NANO_MODEL: ${OCR_LAB_OCRIA_NANO_MODEL:-llamaindex/OCRia-nano-1}
+      OCR_LAB_OCRIA: ${OCR_LAB_OCRIA:-0}
+      OCR_LAB_OCRIA_MODEL: ${OCR_LAB_OCRIA_MODEL:-ocria-1}
+      OCR_LAB_MINICPM: ${OCR_LAB_MINICPM:-0}
+      OCR_LAB_MINICPM_MODEL: ${OCR_LAB_MINICPM_MODEL:-minicpm-ocr:latest}
+      OCR_LAB_JEV: ${OCR_LAB_JEV:-0}
+      OCR_LAB_JEV_MODEL: ${OCR_LAB_JEV_MODEL:-minicpm-ocr-jev:latest}
+      OCR_LAB_OLLAMA_URL: ${OCR_LAB_OLLAMA_URL:-http://ollama:11434}
+      OCR_LAB_SENSITIVE_FILTER: ${OCR_LAB_SENSITIVE_FILTER:-1}
+      OCR_LAB_ALLOW_REMOTE: "0"
+      OCR_LAB_TOKEN: ${OCR_LAB_TOKEN:-}
+      OCR_LAB_TOKEN_FILE: /run/ocr-lab-token
+      OCR_LAB_DPI: ${OCR_LAB_DPI:-180}
+      OCR_LAB_CONCURRENCY: ${OCR_LAB_CONCURRENCY:-1}
+      OCR_LAB_MAX_PAGES_PER_FILE: ${OCR_LAB_MAX_PAGES_PER_FILE:-8}
+      OCR_LAB_MAX_SCAN_FILES: ${OCR_LAB_MAX_SCAN_FILES:-5000}
+    volumes:
+      # The kernel enforces the read-only mount; the app never writes here.
+      - "${TANK_PATH:-/mnt/tank}:/tank:ro"
+      - ocr-data:/data
+      # Optional bearer token. /dev/null is an empty file, so token auth is off.
+      - "${OCR_LAB_TOKEN_FILE:-/dev/null}:/run/ocr-lab-token:ro"
+    networks:
+      - backend
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r=await fetch('http://127.0.0.1:8790/api/health'); if(!r.ok) process.exit(1)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  proxy:
+    image: docker.io/alpine/socat:1.8.0.0
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    command: ["TCP-LISTEN:8790,fork,reuseaddr", "TCP:ocr-lab:8790"]
+    ports:
+      - "127.0.0.1:${OCR_LAB_PUBLISH_PORT:-8790}:8790"
+    depends_on:
+      ocr-lab:
+        condition: service_healthy
+    networks:
+      - backend
+      - edge
+
+  # Optional local CPU model server. Models are pulled manually:
+  #   docker compose exec ollama ollama pull minicpm-ocr:latest
+  ollama:
+    profiles: ["cpu-models"]
+    image: docker.io/ollama/ollama:latest
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: 0.0.0.0
+      OLLAMA_KEEP_ALIVE: 10m
+    volumes:
+      - ollama-models:/root/.ollama
+    networks:
+      - backend
+      - edge
+
+  # Optional CPU bridge for OCRia-nano-1 (HF weights, torch CPU).
+  ocria-nano:
+    profiles: ["ocria-nano"]
+    build:
+      context: ./bridges
+      dockerfile: Dockerfile
+    image: ocr-lab-bridge:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "0:0"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      OCRIA_NANO_MODEL: ${OCR_LAB_OCRIA_NANO_MODEL:-llamaindex/OCRia-nano-1}
+      OCRIA_NANO_REVISION: ${OCR_LAB_OCRIA_NANO_REVISION:-}
+      OCRIA_NANO_PORT: "8081"
+      HF_HOME: /models/hf
+    volumes:
+      - hf-cache:/models/hf
+    networks:
+      - backend
+      - edge
+
+networks:
+  backend:
+    internal: true
+  edge:
+    driver: bridge
+
+volumes:
+  ocr-data:
+  ollama-models:
+  hf-cache:

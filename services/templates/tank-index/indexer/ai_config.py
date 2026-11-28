@@ -58,6 +58,12 @@ class AISettings:
     embed_pause: float
     max_attempts: int
     error_backoff: int
+    ocr_provider: str
+    ocr_lab_url: str
+    ocr_lab_engine: str
+    ocr_lab_token: str
+    ocr_lab_timeout: int
+    ocr_lab_fallback: bool
     ocr_langs: str
     ocr_max_pages: int
     ocr_min_chars: int
@@ -116,6 +122,16 @@ def from_env() -> AISettings:
         embed_pause=_float("AI_EMBED_PAUSE", 0.0),
         max_attempts=_int("AI_MAX_ATTEMPTS", 3),
         error_backoff=_int("AI_ERROR_BACKOFF", 3600),
+        # ``tesseract`` keeps the historical behaviour. ``ocrlab`` sends each
+        # rendered page to the local OCR Lab HTTP endpoint and falls back to
+        # Tesseract when the lab is unreachable, so an index pass cannot depend
+        # on the experiment service being up.
+        ocr_provider=os.environ.get("AI_OCR_PROVIDER", "tesseract").strip().lower(),
+        ocr_lab_url=os.environ.get("AI_OCR_URL", "http://ocr-lab:8790").rstrip("/"),
+        ocr_lab_engine=os.environ.get("AI_OCR_ENGINE", "tesseract"),
+        ocr_lab_token=os.environ.get("AI_OCR_TOKEN", ""),
+        ocr_lab_timeout=_int("AI_OCR_LAB_TIMEOUT", 300),
+        ocr_lab_fallback=_bool("AI_OCR_LAB_FALLBACK", True),
         ocr_langs=os.environ.get("AI_OCR_LANGS", "eng+deu"),
         ocr_max_pages=_int("AI_OCR_MAX_PAGES", 25),
         ocr_min_chars=_int("AI_OCR_MIN_CHARS", 40),

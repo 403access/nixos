@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#f4f0e8"/>
+  <path d="M0 0h1200v630H0z" fill="none" stroke="#d8cfc0" stroke-width="2"/>
+  <text x="70" y="118" font-family="Inter, sans-serif" font-size="24" font-weight="800" fill="#ff5c2b" letter-spacing="6">OCR / LAB</text>
+  <text x="70" y="270" font-family="Georgia, serif" font-size="92" fill="#14130f">Find the right OCR</text>
+  <text x="70" y="370" font-family="Georgia, serif" font-size="92" fill="#14130f">for every page.</text>
+  <text x="70" y="465" font-family="Inter, sans-serif" font-size="28" fill="#625d54">CPU-first benchmarking on your own documents.</text>
+  <text x="70" y="560" font-family="monospace" font-size="20" fill="#777066">read-only corpus · layered references · no cloud calls</text>
+  <rect x="900" y="430" width="220" height="120" rx="14" fill="#14130f"/>
+  <text x="930" y="478" font-family="monospace" font-size="16" fill="#c7f464">tesseract</text>
+  <text x="930" y="510" font-family="monospace" font-size="14" fill="#8f948a">188 ms/page</text>
+</svg>

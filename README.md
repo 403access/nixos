@@ -22,6 +22,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Themes** — desktop profile, GTK theme and wallpaper gallery with screenshots, details and one-click apply.
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
 - **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the indexer cannot write to the pool.
+- **OCR Lab** — a CPU-first benchmark for Tesseract, OCRia, MiniCPM-OCR and Jev on the same read-only pool, with layered references, quality/quantity metrics, combination strategies, a React dashboard, a forkable visual pipeline studio with simulations/tests, Docusaurus docs and a marketing site.
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
 - **Peripherals** — Logitech receiver details, paired devices, battery, signal strength, and firmware, read over HID++.
 - **Agent sandboxes** — untrusted agents and their Docker containers run in KVM microVMs with a separate kernel and network namespace. The host can reach a sandbox; a sandbox cannot reach the host or another sandbox. Work is shared only through an exclusive workspace or explicit `--share` folders. The web console and iOS app can list, create, start, stop, remove and read logs from sandboxes.
@@ -114,6 +115,41 @@ ssh -N -L 3000:127.0.0.1:3000 -L 9109:127.0.0.1:9109 nixos@192.168.178.5
 
 See [docs/tank-index.md](docs/tank-index.md) for extraction formats, metrics,
 the internal API, MCP registration, tuning and troubleshooting.
+
+## OCR Lab
+
+`myOcrLab` runs a CPU-first OCR benchmark on the same read-only pool. It keeps
+Tesseract as the baseline and adds opt-in adapters for OCRia-nano-1, OCRia-1
+(4B, experimental), MiniCPM-OCR 1.0 and the MiniCPM-OCR Jev quality scorer. It
+measures CER/WER, line and table F1, latency, pages/min, quality/s, failures and
+a Pareto frontier, then compares `best-jev`, `consensus`, `cascade`,
+`digital-first` and an oracle upper bound on the same pages. A visual pipeline
+studio forks the DAG, simulates it on real pages and runs assertion-based tests.
+
+The dashboard, Docusaurus documentation and marketing site share
+`127.0.0.1:8790`; the app is on an internal Docker network and only a loopback
+proxy publishes the port. `/mnt/tank` is mounted `:ro` and page renders live in a
+separate volume.
+
+```nix
+myOcrLab = {
+  enable = true;
+  tankPath = "/mnt/tank";
+  port = 8790;
+  tesseractLangs = "eng+deu";
+  minicpm = false;    # opt-in local Ollama/llama.cpp
+  jev = false;
+  ocria = false;      # 4B CPU inference is a batch job
+  ocriaNano = false;  # HF bridge profile
+};
+```
+
+Unlimited-OCR 2 is deliberately skipped: its upstream serving path needs CUDA
+and a customized SGLang wheel, with no supported CPU backend. The lab documents
+the decision instead of benchmarking a different implementation.
+
+See [docs/ocr-lab.md](docs/ocr-lab.md), [`ocr-lab/README.md`](ocr-lab/README.md)
+and the full site under [`ocr-lab/docs-site`](ocr-lab/docs-site).
 
 ## Desktop profiles
 
@@ -430,6 +466,9 @@ sandbox/agents/opencode/   OpenCode + git + Mailr project profile
 services/                  Isolated Docker project services (project-up/down)
 services/templates/tank-index/  Read-only tank index, Prometheus, Grafana, MCP
 tank-index.nix             NixOS module: deploy the tank index stack at boot
+ocr-lab/                   CPU-first OCR benchmark: Bun API, React UI, docs, site
+ocr-lab.nix                NixOS module: deploy OCR Lab on 127.0.0.1:8790
+docs/ocr-lab.md            OCR Lab: setup, engine matrix, read-only guarantee
 SECURITY.md                Known exposures and accepted risks
 docs/sandbox.md            Sandbox operator guide: network model, verify, limits
 docs/tank-index.md         Tank index: extraction, embeddings, MCP, Grafana

@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+data
+data-demo
+demo-corpus
+web/dist
+docs-site/build
+docs-site/.docusaurus
+docs-site/.cache-loader
+.git
+.env
+*.log

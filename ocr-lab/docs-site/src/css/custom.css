@@ -1,0 +1,145 @@
+:root {
+  --ifm-color-primary: #d94316;
+  --ifm-color-primary-dark: #c23b13;
+  --ifm-color-primary-darker: #b63712;
+  --ifm-color-primary-darkest: #962d0f;
+  --ifm-color-primary-light: #f25324;
+  --ifm-color-primary-lighter: #f45d32;
+  --ifm-color-primary-lightest: #f77b57;
+  --ifm-background-color: #f4f0e8;
+  --ifm-background-surface-color: #faf7f1;
+  --ifm-font-color-base: #1b1a16;
+  --ifm-font-color-secondary: #625d54;
+  --ifm-heading-font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --ifm-font-family-base: "Inter", "SF Pro Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --ifm-font-family-monospace: "SFMono-Regular", "Cascadia Code", "Roboto Mono", ui-monospace, monospace;
+  --ifm-code-font-size: 92%;
+  --ifm-navbar-background-color: rgba(244, 240, 232, 0.94);
+  --ifm-navbar-shadow: 0 1px 0 #d8cfc0;
+  --ifm-footer-background-color: #11120f;
+  --ifm-footer-color: #b9b5aa;
+  --ifm-footer-link-color: #b9b5aa;
+  --ifm-toc-border-color: #d8cfc0;
+  --ifm-global-radius: 6px;
+  --docusaurus-highlighted-code-line-bg: rgba(255, 92, 43, 0.12);
+}
+
+html[data-theme="dark"] {
+  --ifm-background-color: #0b0c0e;
+}
+
+.navbar {
+  backdrop-filter: blur(14px);
+}
+
+.navbar__title {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.navbar__brand:hover {
+  color: var(--ifm-color-primary);
+}
+
+.navbar__link {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  letter-spacing: -0.035em;
+}
+
+.markdown h1 {
+  font-size: clamp(36px, 4.5vw, 54px);
+  line-height: 1;
+}
+
+.markdown h2 {
+  margin-top: 2.4em;
+}
+
+.markdown > p,
+.markdown li {
+  line-height: 1.7;
+}
+
+.markdown code {
+  border: 1px solid #ddd4c5;
+  background: #fbf8f2;
+}
+
+.markdown pre code {
+  border: 0;
+}
+
+.menu__link {
+  font-size: 13px;
+}
+
+.menu__link--active {
+  font-weight: 700;
+}
+
+.theme-doc-sidebar-container {
+  border-right: 1px solid #d8cfc0 !important;
+}
+
+.table-of-contents {
+  font-size: 12px;
+}
+
+.pagination-nav__link {
+  border-color: #d8cfc0;
+}
+
+.admonition {
+  border-radius: 8px;
+}
+
+.footer {
+  --ifm-footer-background-color: #11120f;
+}
+
+.footer__title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+/* A small editorial header on the intro page. */
+.ocr-hero {
+  border-bottom: 1px solid #d8cfc0;
+  padding: 8px 0 28px;
+  margin-bottom: 32px;
+}
+
+.ocr-hero .eyebrow {
+  color: #d94316;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.ocr-hero h1 {
+  font-family: var(--ifm-heading-font-family);
+  font-size: clamp(42px, 5.5vw, 66px);
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+  margin: 12px 0 16px;
+}
+
+.ocr-hero p {
+  max-width: 64ch;
+  color: #625d54;
+  font-size: 17px;
+}
+
+@media (max-width: 996px) {
+  .navbar__items .navbar__link {
+    font-size: 13px;
+  }
+}

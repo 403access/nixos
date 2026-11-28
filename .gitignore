@@ -39,6 +39,17 @@ windows/out/
 image-studio/var/
 image-studio/node_modules/
 
+# OCR Lab dependencies, build output and local benchmark data
+ocr-lab/node_modules/
+ocr-lab/web/dist/
+ocr-lab/docs-site/node_modules/
+ocr-lab/docs-site/build/
+ocr-lab/docs-site/.docusaurus/
+ocr-lab/data/
+ocr-lab/data-demo/
+ocr-lab/demo-corpus/
+ocr-lab/.env
+
 # Third-party Windows theme downloads (not redistributed)
 windows/themes/downloads/*
 !windows/themes/downloads/.gitkeep
