@@ -132,6 +132,39 @@ for file in opencode.jsonc AGENTS.md; do
     sudo -u "$user" cp "$here/$file" "$config_dir/opencode/$file"
   fi
 done
+if [ ! -f "$share/ios-builder.env.example" ]; then
+  sudo -u "$user" cp "$here/ios-builder.env.example" "$share/ios-builder.env.example"
+fi
+
+# Optional remote iOS build service.  The env file and key directory live
+# outside the sandbox-writable config directory so a guest cannot influence
+# the root launcher or replace the key.
+IOS_BUILDER=""
+if [ -f "$share/ios-builder.env" ]; then
+  # shellcheck disable=SC1091
+  . "$share/ios-builder.env"
+fi
+ios_share_args=()
+ios_env_args=()
+ios_lan_args=()
+if [ -n "${IOS_BUILDER:-}" ]; then
+  ios_key_dir="$share/ios-builder"
+  if [ ! -f "$ios_key_dir/id_ed25519" ] || [ ! -f "$ios_key_dir/known_hosts" ]; then
+    die "iOS builder is configured but $ios_key_dir needs id_ed25519 and known_hosts"
+  fi
+  chmod 700 "$ios_key_dir"
+  chmod 600 "$ios_key_dir/id_ed25519"
+  chmod 644 "$ios_key_dir/known_hosts"
+  ios_share_args=(--share "ios-builder=$ios_key_dir:ro")
+  ios_lan_args=(--lan)
+  ios_env_args=(
+    --env "IOS_BUILDER=$IOS_BUILDER"
+    --env "IOS_BUILDER_KEY=/share-ios-builder/id_ed25519"
+    --env "IOS_BUILDER_KNOWN_HOSTS=/share-ios-builder/known_hosts"
+  )
+  ONLINE=1
+  printf 'run.sh: iOS builder %s (LAN access enabled, host still blocked)\n' "$IOS_BUILDER"
+fi
 
 # Seed authentication from the host when OpenCode is installed there.  The
 # sandbox copy is writable so /connect or `opencode auth login` can persist a
@@ -169,6 +202,9 @@ fi
 
 state_file="$state_root/state/$SANDBOX_NAME.conf"
 if [ -f "$state_file" ]; then
+  if [ "$recreate" != "1" ] && [ -n "${IOS_BUILDER:-}" ] && ! grep -q '^ios-builder' "$state_root/state/$SANDBOX_NAME.shares" 2>/dev/null; then
+    die "iOS builder was enabled after this VM was created; rerun with --recreate once"
+  fi
   status="$(sed -n 's/^status=//p' "$state_file" | tail -n 1)"
   if [ "$recreate" = "1" ]; then
     agent-vm stop "$SANDBOX_NAME" >/dev/null 2>&1 || true
@@ -201,14 +237,17 @@ exec agent-vm run \
   --cpus "$CPUS" \
   --mem "$MEMORY" \
   "${online_args[@]}" \
+  "${ios_lan_args[@]}" \
   --share "opencode-config=$config_dir" \
   --share "opencode-data=$data_dir" \
+  "${ios_share_args[@]}" \
   --env "XDG_CONFIG_HOME=/share-opencode-config" \
   --env "XDG_DATA_HOME=/share-opencode-data" \
   --env "GIT_AUTHOR_NAME=$git_name" \
   --env "GIT_AUTHOR_EMAIL=$git_email" \
   --env "GIT_COMMITTER_NAME=$git_name" \
   --env "GIT_COMMITTER_EMAIL=$git_email" \
+  "${ios_env_args[@]}" \
   --env "TERM=${TERM:-xterm-256color}" \
   --env "LANG=C.UTF-8" \
   -- /usr/local/bin/opencode-sandbox "$@"

@@ -92,6 +92,84 @@ ONLINE=1
 To use a different repository, copy `profiles/mailr.env`, set `PROFILE_NAME`,
 `REPO_URL`, `WORKSPACE_NAME` and `SANDBOX_NAME`, and pass it with `--profile`.
 
+## Optional remote iOS builds
+
+A Linux guest cannot run Xcode, and Mailr is a SwiftUI app. The sandbox can
+optionally stream `/workspace` to a Mac and run `make ios-build` there. This is
+disabled unless a host-side config file exists; it is not part of the default
+Mailr profile.
+
+### Mac setup
+
+1. Enable **System Settings → General → Sharing → Remote Login**. Use a
+   dedicated macOS account or a disposable macOS VM if the repository is not
+   fully trusted; the remote build runs the repository's Makefile.
+2. Install the forced-command script on that Mac:
+
+   ```bash
+   mkdir -p ~/bin
+   cp sandbox/agents/opencode/ios-builder/remote-build.sh ~/bin/mailr-ios-build
+   chmod 0755 ~/bin/mailr-ios-build
+   ```
+
+3. On the NixOS host, create a dedicated key and host-key file:
+
+   ```bash
+   share=/var/lib/agent-shares/opencode-mailr
+   mkdir -p "$share/ios-builder"
+   ssh-keygen -t ed25519 -f "$share/ios-builder/id_ed25519" -N ''
+   ssh-keyscan -H mac.local > "$share/ios-builder/known_hosts"
+   ```
+
+4. Add the **public** key to the Mac account's `~/.ssh/authorized_keys` with a
+   forced command and no PTY/forwarding:
+
+   ```text
+   command="/Users/you/bin/mailr-ios-build",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA...
+   ```
+
+5. Enable the builder on the host:
+
+   ```bash
+   share=/var/lib/agent-shares/opencode-mailr
+   cp "$share/ios-builder.env.example" "$share/ios-builder.env"
+   $EDITOR "$share/ios-builder.env"   # set IOS_BUILDER=user@mac.local
+   chmod 600 "$share/ios-builder.env"
+   sudo ./sandbox/agents/opencode/run.sh --recreate
+   ```
+
+   `ios-builder.env` and `ios-builder/` live outside the sandbox-writable
+   config directory, so the guest cannot change the launcher or replace the
+   key. The key is mounted read-only into the guest.
+
+### Use
+
+Inside OpenCode run:
+
+```bash
+ios-build
+```
+
+It tars the workspace (excluding `.git`, `build`, `.build` and
+`node_modules`), sends it to the forced command, and prints the `make
+ios-build` log. The remote script refuses absolute/parent paths and builds in
+a disposable directory.
+
+`make ios-build` builds the simulator app. To build or install on a device,
+change the final command in the Mac-side `remote-build.sh` to `make
+device-build` or `make device-install`; signing, team and device are configured
+on the Mac.
+
+### Security
+
+- Enabling the builder adds `--lan` to the sandbox so it can reach the Mac.
+  The host and other sandboxes remain blocked.
+- The forced key can only invoke `remote-build.sh`, but that script executes
+  the repository's Makefile. Treat the Mac account/VM as running the agent's
+  code. Do not enable this for untrusted repositories.
+- The private key is readable by the sandbox user by design. Use a dedicated
+  key and a dedicated Mac account.
+
 ## Mailr and Linux
 
 Mailr is a SwiftUI app for iOS/iPadOS/macOS. The sandbox is a Linux guest, so

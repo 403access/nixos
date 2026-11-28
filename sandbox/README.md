@@ -181,10 +181,12 @@ sandbox `AGENTS.md`. Use `/connect` in the TUI on the first run if no host
 OpenCode auth was copied.
 
 The guest is Linux and Mailr is a SwiftUI app, so the agent edits and reviews
-Swift but cannot run Xcode, the iOS Simulator or `Network.framework` builds.
-Commit in the sandbox; push from the host or add credentials deliberately.
-See [`agents/opencode/README.md`](agents/opencode/README.md) for options,
-profiles, image rebuilds and security notes.
+Swift but cannot run Xcode natively. An optional remote iOS builder can stream
+the workspace to a Mac with a forced-command build script; it is disabled until
+a host-side `ios-builder.env` and key are configured. Commit in the sandbox;
+push from the host or add credentials deliberately. See
+[`agents/opencode/README.md`](agents/opencode/README.md) for options, profiles,
+the iOS builder setup and security notes.
 
 ## Configuration
 

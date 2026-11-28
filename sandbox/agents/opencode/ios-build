@@ -1,0 +1,28 @@
+#!/bin/sh
+# Sync /workspace to an optional remote macOS build service and run its build.
+#
+# The remote ssh key is expected to use a forced command that receives this
+# tar stream, extracts a disposable copy and runs the Mailr iOS build.
+set -eu
+
+die() {
+  printf 'ios-build: %s\n' "$*" >&2
+  exit 1
+}
+
+[ -n "${IOS_BUILDER:-}" ] || die "iOS builder is not configured; see sandbox/agents/opencode/README.md"
+key="${IOS_BUILDER_KEY:-/share-ios-builder/id_ed25519}"
+known="${IOS_BUILDER_KNOWN_HOSTS:-/share-ios-builder/known_hosts}"
+[ -f "$key" ] || die "ssh key not found at $key"
+[ -f "$known" ] || die "known_hosts not found at $known"
+[ -d /workspace ] || die "/workspace is missing"
+
+ssh_opts="-T -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
+
+tar -C /workspace -czf - \
+  --exclude=.git \
+  --exclude=build \
+  --exclude=.build \
+  --exclude=node_modules \
+  --exclude=website/node_modules \
+  . | ssh $ssh_opts "$IOS_BUILDER"

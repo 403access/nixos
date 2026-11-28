@@ -51,8 +51,9 @@ RUN if ! getent group "${AGENT_GID}" >/dev/null; then \
       'git config --global init.defaultBranch main && git config --global pull.ff only && git config --global core.pager cat'
 
 COPY opencode-sandbox /usr/local/bin/opencode-sandbox
+COPY ios-build /usr/local/bin/ios-build
 COPY opencode.jsonc AGENTS.md /etc/opencode-sandbox/
-RUN chmod 0755 /usr/local/bin/opencode-sandbox
+RUN chmod 0755 /usr/local/bin/opencode-sandbox /usr/local/bin/ios-build
 
 WORKDIR /workspace
 ENTRYPOINT ["/usr/local/bin/opencode-sandbox"]

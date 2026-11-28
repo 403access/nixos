@@ -172,11 +172,13 @@ sudo ./sandbox/agents/opencode/run.sh
 
 The OpenCode config, authentication, sessions and database live below
 `/var/lib/agent-shares/opencode-mailr`, so they survive VM recreation. The
-sandbox can edit and review Swift and run the Node documentation site, but
-Apple builds (`Xcode`, the iOS Simulator, `Network.framework`) still happen on
-the Mac. See the
+sandbox can edit and review Swift and run the Node documentation site. Linux
+cannot run Xcode, so the profile also has an **optional remote iOS builder**:
+configure a Mac with a forced-command build script and key, and OpenCode can
+run `ios-build` to stream the workspace there and run `make ios-build`. The
+builder is off by default and adds LAN access only when it is enabled. See the
 [profile README](https://github.com/403access/nixos/blob/main/sandbox/agents/opencode/README.md)
-for options and security notes.
+for setup and security notes.
 
 ## Verify
 

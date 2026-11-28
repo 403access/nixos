@@ -175,6 +175,20 @@ and its `agent-vm` wrapper are removed from the service/app groups so the
 usage is not counted twice. History is available with
 `GET /api/resources/history?kind=sandboxes`.
 
+### Optional iOS builds
+
+The Linux guest cannot run Xcode. When the host-side
+`/var/lib/agent-shares/opencode-mailr/ios-builder.env` names a Mac and the
+`ios-builder/` key directory exists, the launcher adds LAN access and mounts
+the key read-only. OpenCode can then run `ios-build`, which streams the
+workspace to a forced-command script on the Mac and runs `make ios-build`
+there. The host and other sandboxes stay blocked.
+
+Use a dedicated macOS account or VM. The forced key only runs the build
+script, but that script executes the repository Makefile; do not enable this
+for untrusted repositories. Setup steps are in
+[`sandbox/agents/opencode/README.md`](../sandbox/agents/opencode/README.md).
+
 ## Verify
 
 ```bash
