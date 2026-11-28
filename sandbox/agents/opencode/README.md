@@ -9,12 +9,15 @@ cannot reach the host or another sandbox.
 
 ```text
 sandbox/agents/opencode/
-  Containerfile          OpenCode + git + Node tooling image
+  Containerfile          OpenCode + git + Node + Swift/xtool image
   build-image.sh         Build it with buildah (as root)
   run.sh                 Ensure the clone, shares and VM, then start OpenCode
   opencode-sandbox       Guest entrypoint; drops to the desktop UID
   opencode.jsonc         Global OpenCode config and sandbox policy
   AGENTS.md              Sandbox context loaded by OpenCode
+  ios-build              Build with xtool, or --remote on a Mac
+  ios-setup              Install the Darwin SDK from an Xcode.xip
+  ios-builder/           Optional Mac-side forced-command build script
   profiles/mailr.env     Repository, workspace, resources and network profile
 ```
 
@@ -92,12 +95,71 @@ ONLINE=1
 To use a different repository, copy `profiles/mailr.env`, set `PROFILE_NAME`,
 `REPO_URL`, `WORKSPACE_NAME` and `SANDBOX_NAME`, and pass it with `--profile`.
 
-## Optional remote iOS builds
+## iOS builds with xtool (default)
 
-A Linux guest cannot run Xcode, and Mailr is a SwiftUI app. The sandbox can
-optionally stream `/workspace` to a Mac and run `make ios-build` there. This is
-disabled unless a host-side config file exists; it is not part of the default
-Mailr profile.
+The image ships the Swift 6.4 toolchain and
+[xtool](https://github.com/xtool-org/xtool), a cross-platform Xcode
+replacement. `ios-build` builds a SwiftPM iOS app inside the sandbox by
+default; it does not use the Mac and works offline once the SDK is installed.
+
+```bash
+ios-build                 # xtool dev build
+ios-build --ipa           # unsigned .ipa
+ios-setup --status        # is the Darwin SDK installed?
+```
+
+### One-time SDK setup
+
+Apple requires an authenticated Xcode download, so the image cannot ship the
+iOS SDK. Download `Xcode.xip` from
+<https://developer.apple.com/download/all/?q=Xcode> (Xcode 27.1 for xtool
+1.24) and put it on the host:
+
+```bash
+share=/var/lib/agent-shares/opencode-mailr
+mkdir -p "$share/ios-sdk"
+cp ~/Downloads/Xcode.xip "$share/ios-sdk/"
+```
+
+The launcher mounts `$share/ios-sdk` read-only at `/share-ios-sdk`. Inside the
+sandbox run:
+
+```bash
+ios-setup                 # finds /share-ios-sdk/Xcode.xip
+```
+
+If the VM already existed before you created `$share/ios-sdk`, restart it once
+with `run.sh --recreate` so the share is added.
+
+`ios-setup` accepts an `Xcode.xip`, `Xcode.app` or a prebuilt
+`darwin.xtoolsdk` (build one on any Linux machine with
+`xtool sdk build Xcode.xip out`). It installs a slim SDK under the persistent
+config share (`.../config/swiftpm/swift-sdks`), so it survives VM recreation.
+
+The build needs a SwiftPM app package (`Package.swift`) and, for a proper
+bundle ID/Info.plist, an `xtool.yml`. `xtool dev build` compiles for
+`arm64-apple-ios` and ad-hoc signs the app. Device installation from the guest
+is not supported because the VM has no USB passthrough; use the Mac for that.
+
+Mailr's committed `Package.swift` describes the macOS tools and the app
+sources, not an iOS app bundle; add an `xtool.yml` selecting the `Mailr`
+product if you want xtool to package it, or use the Mac builder below.
+
+### Requirements and limits
+
+- The image grows by the Swift toolchain and xtool; the SDK lives in the
+  mounted/config share, not the image.
+- xtool 1.24 builds SwiftPM apps. Existing Xcode-project support is in the
+  xtool 2.0 beta, not in the released CLI.
+- Internet is only needed for SwiftPM dependencies; xtool itself builds
+  locally.
+
+## Optional Mac builds
+
+When a repository is not xtool-compatible, the sandbox can stream `/workspace`
+to a Mac and run `make ios-build` there. This is never the default: it is only
+used with `ios-build --remote` (or `IOS_BUILD_MODE=remote`), and only when a
+host-side config file exists.
 
 ### Mac setup
 
@@ -147,13 +209,14 @@ Mailr profile.
 Inside OpenCode run:
 
 ```bash
-ios-build
+ios-build --remote
 ```
 
 It tars the workspace (excluding `.git`, `build`, `.build` and
 `node_modules`), sends it to the forced command, and prints the `make
-ios-build` log. The remote script refuses absolute/parent paths and builds in
-a disposable directory.
+ios-build` log. Without `--remote`, `ios-build` uses xtool in the sandbox.
+The remote script refuses absolute/parent paths and builds in a disposable
+directory.
 
 `make ios-build` builds the simulator app. To build or install on a device,
 change the final command in the Mac-side `remote-build.sh` to `make
@@ -173,10 +236,11 @@ on the Mac.
 ## Mailr and Linux
 
 Mailr is a SwiftUI app for iOS/iPadOS/macOS. The sandbox is a Linux guest, so
-Xcode, the iOS Simulator and `Network.framework` builds are unavailable. The
-agent can edit and review Swift, use git, and run the Node-based documentation
-site (`make docs`/`make docs-build`). Build and test the Apple targets on the
-Mac.
+Xcode and the iOS Simulator are unavailable, but xtool can compile the app for
+iOS with the Darwin SDK. The agent can edit and review Swift, use git, run the
+Node-based documentation site (`make docs`/`make docs-build`) and run
+`ios-build`/`ios-build --remote`. Building or installing on a connected device
+still needs the Mac.
 
 Git pushes need credentials. The clone is made on the host with your existing
 git credentials; do not put tokens in the profile. Commit in the sandbox and

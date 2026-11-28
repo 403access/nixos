@@ -1,0 +1,63 @@
+#!/bin/sh
+# Install the Darwin Swift SDK used by xtool inside the sandbox.
+#
+# xtool can build iOS apps on Linux but needs the iOS SDK extracted from an
+# Xcode.xip (or a prebuilt darwin.xtoolsdk).  Apple requires you to download
+# Xcode yourself with an Apple ID; nothing here bypasses that.
+#
+#   ios-setup                       use $IOS_SDK_DIR or /share-ios-sdk
+#   ios-setup /path/to/Xcode.xip
+#   ios-setup /path/to/darwin.xtoolsdk
+#   ios-setup --status
+#
+# The SDK is stored under the persistent XDG config share, so it survives VM
+# recreation.  Installing Xcode.xip takes several GB of disk and some minutes.
+set -eu
+
+die() {
+  printf 'ios-setup: %s\n' "$*" >&2
+  exit 1
+}
+
+command -v xtool >/dev/null 2>&1 || die "xtool is not installed in this image"
+command -v swift >/dev/null 2>&1 || die "the Swift toolchain is not installed in this image"
+
+if [ "${1:-}" = "--status" ]; then
+  exec xtool sdk status
+fi
+
+src="${1:-}"
+if [ -z "$src" ]; then
+  dir="${IOS_SDK_DIR:-/share-ios-sdk}"
+  for candidate in \
+    "$dir/darwin.xtoolsdk" \
+    "$dir/Xcode.xip" \
+    "$dir/Xcode.app"; do
+    if [ -e "$candidate" ]; then
+      src="$candidate"
+      break
+    fi
+  done
+fi
+
+if [ -z "$src" ]; then
+  cat >&2 <<'MSG'
+ios-setup: no SDK source found.
+
+Pass the path to an Xcode.xip or darwin.xtoolsdk:
+    ios-setup /path/to/Xcode.xip
+
+Or mount one on the host and pass --share ios-sdk=/path:ro to agent-vm:
+    /var/lib/agent-shares/opencode-mailr/ios-sdk/Xcode.xip
+MSG
+  exit 1
+fi
+
+[ -e "$src" ] || die "not found: $src"
+
+printf 'ios-setup: installing %s\n' "$src"
+printf 'ios-setup: the SDK is stored under %s/swiftpm/swift-sdks\n' "${XDG_CONFIG_HOME:-$HOME/.config}"
+if [ "${IOS_SDK_SLIM:-1}" = 1 ]; then
+  exec xtool sdk install --slim "$src"
+fi
+exec xtool sdk install "$src"

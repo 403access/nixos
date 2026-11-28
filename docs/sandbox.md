@@ -150,8 +150,9 @@ SwiftUI codebase:
 sudo ./sandbox/agents/opencode/run.sh
 ```
 
-It builds `localhost/nixos-opencode:uid-<uid>-gid-<gid>` with OpenCode, git and
-Node tooling; clones `https://github.com/403access/mailr.git` into
+It builds `localhost/nixos-opencode:uid-<uid>-gid-<gid>` with OpenCode, git,
+Node tooling and the Swift/xtool toolchain; clones
+`https://github.com/403access/mailr.git` into
 `/var/lib/agent-workspaces/mailr`; and mounts persistent OpenCode config/data
 from `/var/lib/agent-shares/opencode-mailr`. OpenCode runs as the desktop
 user's numeric UID, so repository and share ownership stay normal.
@@ -160,10 +161,30 @@ Use `--pull` to fast-forward the clone, `--rebuild` after changing the image,
 and `--recreate` after changing the OpenCode arguments or image. OpenCode's
 config, auth and sessions are kept across recreation.
 
-Mailr targets Apple platforms. The sandbox can edit and review Swift and run
-the Node documentation site, but not Xcode, the iOS Simulator or
-`Network.framework` builds. Push from the host or add credentials deliberately.
-See [`sandbox/agents/opencode/README.md`](../sandbox/agents/opencode/README.md).
+Mailr targets Apple platforms. The sandbox can edit and review Swift, run the
+Node documentation site, and compile iOS apps with xtool; it has no iOS
+Simulator or device passthrough. Push from the host or add credentials
+deliberately. See
+[`sandbox/agents/opencode/README.md`](../sandbox/agents/opencode/README.md).
+
+## iOS builds
+
+The image ships Swift and [xtool](https://github.com/xtool-org/xtool), so the
+guest can compile SwiftPM iOS apps without a Mac. Download `Xcode.xip` from
+Apple, place it in `/var/lib/agent-shares/opencode-mailr/ios-sdk/`, and run
+`ios-setup` once in the sandbox; the extracted Darwin SDK is stored in the
+persistent config share. `ios-build` then runs `xtool dev build` inside the
+guest. The guest has no simulator or USB passthrough, so running or installing
+on a device still happens on a Mac.
+
+An optional Mac builder is still available. When the host-side
+`/var/lib/agent-shares/opencode-mailr/ios-builder.env` names a Mac and the
+`ios-builder/` key directory exists, `ios-build --remote` streams the
+workspace to a forced-command script that runs `make ios-build` there. It is
+never the default and adds LAN access only when used. Use a dedicated macOS
+account or VM; the script executes the repository Makefile, so do not enable
+it for untrusted repositories. Setup steps are in
+[`sandbox/agents/opencode/README.md`](../sandbox/agents/opencode/README.md).
 
 ## Resources
 
@@ -174,20 +195,6 @@ VMM network namespace (including internet and published-port traffic). The VMM
 and its `agent-vm` wrapper are removed from the service/app groups so the
 usage is not counted twice. History is available with
 `GET /api/resources/history?kind=sandboxes`.
-
-### Optional iOS builds
-
-The Linux guest cannot run Xcode. When the host-side
-`/var/lib/agent-shares/opencode-mailr/ios-builder.env` names a Mac and the
-`ios-builder/` key directory exists, the launcher adds LAN access and mounts
-the key read-only. OpenCode can then run `ios-build`, which streams the
-workspace to a forced-command script on the Mac and runs `make ios-build`
-there. The host and other sandboxes stay blocked.
-
-Use a dedicated macOS account or VM. The forced key only runs the build
-script, but that script executes the repository Makefile; do not enable this
-for untrusted repositories. Setup steps are in
-[`sandbox/agents/opencode/README.md`](../sandbox/agents/opencode/README.md).
 
 ## Verify
 

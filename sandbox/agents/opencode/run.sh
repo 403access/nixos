@@ -166,6 +166,18 @@ if [ -n "${IOS_BUILDER:-}" ]; then
   printf 'run.sh: iOS builder %s (LAN access enabled, host still blocked)\n' "$IOS_BUILDER"
 fi
 
+# Optional read-only iOS SDK source (Xcode.xip, Xcode.app or a prebuilt
+# darwin.xtoolsdk) for `ios-setup` inside the guest.  Only mounted when the
+# host directory exists; the in-sandbox xtool build does not need the Mac.
+ios_sdk_dir="$share/ios-sdk"
+ios_sdk_args=()
+ios_sdk_env=()
+if [ -d "$ios_sdk_dir" ]; then
+  ios_sdk_args=(--share "ios-sdk=$ios_sdk_dir:ro")
+  ios_sdk_env=(--env "IOS_SDK_DIR=/share-ios-sdk")
+  printf 'run.sh: iOS SDK source %s\n' "$ios_sdk_dir"
+fi
+
 # Seed authentication from the host when OpenCode is installed there.  The
 # sandbox copy is writable so /connect or `opencode auth login` can persist a
 # new login across VM recreations.
@@ -205,6 +217,9 @@ if [ -f "$state_file" ]; then
   if [ "$recreate" != "1" ] && [ -n "${IOS_BUILDER:-}" ] && ! grep -q '^ios-builder' "$state_root/state/$SANDBOX_NAME.shares" 2>/dev/null; then
     die "iOS builder was enabled after this VM was created; rerun with --recreate once"
   fi
+  if [ "$recreate" != "1" ] && [ -d "$ios_sdk_dir" ] && ! grep -q '^ios-sdk' "$state_root/state/$SANDBOX_NAME.shares" 2>/dev/null; then
+    die "an iOS SDK source was added after this VM was created; rerun with --recreate once"
+  fi
   status="$(sed -n 's/^status=//p' "$state_file" | tail -n 1)"
   if [ "$recreate" = "1" ]; then
     agent-vm stop "$SANDBOX_NAME" >/dev/null 2>&1 || true
@@ -241,6 +256,7 @@ exec agent-vm run \
   --share "opencode-config=$config_dir" \
   --share "opencode-data=$data_dir" \
   "${ios_share_args[@]}" \
+  "${ios_sdk_args[@]}" \
   --env "XDG_CONFIG_HOME=/share-opencode-config" \
   --env "XDG_DATA_HOME=/share-opencode-data" \
   --env "GIT_AUTHOR_NAME=$git_name" \
@@ -248,6 +264,7 @@ exec agent-vm run \
   --env "GIT_COMMITTER_NAME=$git_name" \
   --env "GIT_COMMITTER_EMAIL=$git_email" \
   "${ios_env_args[@]}" \
+  "${ios_sdk_env[@]}" \
   --env "TERM=${TERM:-xterm-256color}" \
   --env "LANG=C.UTF-8" \
   -- /usr/local/bin/opencode-sandbox "$@"

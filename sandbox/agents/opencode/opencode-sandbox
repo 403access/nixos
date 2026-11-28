@@ -19,8 +19,20 @@ if [ ! -f "$XDG_CONFIG_HOME/opencode/AGENTS.md" ]; then
   cp /etc/opencode-sandbox/AGENTS.md "$XDG_CONFIG_HOME/opencode/AGENTS.md"
 fi
 
+# Persist the Swift/xtool SDK and xtool auth in the config share.  SwiftPM
+# looks in ~/.swiftpm while xtool honours XDG_CONFIG_HOME, so point both at the
+# same persistent directory.  The home directory itself is recreated with the
+# VM, which would otherwise discard multi-gigabyte SDKs.
+mkdir -p "$XDG_CONFIG_HOME/swiftpm" "$XDG_CONFIG_HOME/xtool" "$HOME/.config"
+rm -rf "$HOME/.swiftpm" "$HOME/.config/xtool"
+ln -sfn "$XDG_CONFIG_HOME/swiftpm" "$HOME/.swiftpm"
+ln -sfn "$XDG_CONFIG_HOME/xtool" "$HOME/.config/xtool"
+
 # The shares are normally owned by the same UID already; this keeps the image
-# usable when the entries were created by root.
-chown "$uid:$gid" "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_CACHE_HOME/opencode" 2>/dev/null || true
+# usable when the entries were created by root.  Do not recurse into the SDK
+# directory: it can contain hundreds of megabytes of files on every start.
+chown "$uid:$gid" \
+  "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_CACHE_HOME/opencode" \
+  "$XDG_CONFIG_HOME/swiftpm" "$XDG_CONFIG_HOME/xtool" "$HOME/.config" 2>/dev/null || true
 
 exec setpriv --reuid="$uid" --regid="$gid" --init-groups /usr/local/bin/opencode "$@"

@@ -1,8 +1,14 @@
 #!/bin/sh
-# Sync /workspace to an optional remote macOS build service and run its build.
+# Build an iOS app inside the sandbox with xtool, or on a Mac when asked.
 #
-# The remote ssh key is expected to use a forced command that receives this
-# tar stream, extracts a disposable copy and runs the Mailr iOS build.
+#   ios-build                 build with xtool inside the sandbox (default)
+#   ios-build --remote        stream the workspace to the configured Mac
+#   ios-build --sandbox       force the in-sandbox build
+#   ios-build --ipa           build an unsigned .ipa with xtool
+#
+# The default never contacts the Mac.  The remote builder is only used when
+# it is explicitly requested, either with --remote or IOS_BUILD_MODE=remote.
+# It still requires IOS_BUILDER and its key to be configured by the host.
 set -eu
 
 die() {
@@ -10,19 +16,96 @@ die() {
   exit 1
 }
 
-[ -n "${IOS_BUILDER:-}" ] || die "iOS builder is not configured; see sandbox/agents/opencode/README.md"
-key="${IOS_BUILDER_KEY:-/share-ios-builder/id_ed25519}"
-known="${IOS_BUILDER_KNOWN_HOSTS:-/share-ios-builder/known_hosts}"
-[ -f "$key" ] || die "ssh key not found at $key"
-[ -f "$known" ] || die "known_hosts not found at $known"
+usage() {
+  cat <<'USAGE'
+Usage: ios-build [--sandbox|--remote] [xtool arguments...]
+
+  --sandbox   Build inside the sandbox with xtool (default).
+  --remote    Stream the workspace to the Mac configured with IOS_BUILDER.
+  --ipa       Pass --ipa to xtool to produce an unsigned .ipa.
+
+Environment:
+  IOS_BUILD_MODE   sandbox (default) or remote
+  IOS_BUILDER      user@mac for the optional remote builder
+USAGE
+}
+
+mode="${IOS_BUILD_MODE:-sandbox}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --sandbox) mode=sandbox; shift ;;
+    --remote) mode=remote; shift ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
+
+case "$mode" in
+  sandbox) ;;
+  remote) ;;
+  *) die "IOS_BUILD_MODE must be 'sandbox' or 'remote' (got '$mode')" ;;
+esac
+
+if [ "$mode" = remote ]; then
+  [ -n "${IOS_BUILDER:-}" ] \
+    || die "the remote builder is not configured; see sandbox/agents/opencode/README.md"
+  [ "$#" -eq 0 ] || die "the remote builder does not take extra arguments"
+
+  key="${IOS_BUILDER_KEY:-/share-ios-builder/id_ed25519}"
+  known="${IOS_BUILDER_KNOWN_HOSTS:-/share-ios-builder/known_hosts}"
+  [ -f "$key" ] || die "ssh key not found at $key"
+  [ -f "$known" ] || die "known_hosts not found at $known"
+  [ -d /workspace ] || die "/workspace is missing"
+
+  ssh_opts="-T -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
+
+  tar -C /workspace -czf - \
+    --exclude=.git \
+    --exclude=build \
+    --exclude=.build \
+    --exclude=node_modules \
+    --exclude=website/node_modules \
+    . | ssh $ssh_opts "$IOS_BUILDER"
+  exit
+fi
+
+# In-sandbox build with xtool.
+command -v xtool >/dev/null 2>&1 \
+  || die "xtool is not installed in this image; rebuild the sandbox image"
+command -v swift >/dev/null 2>&1 \
+  || die "the Swift toolchain is not installed in this image; rebuild the sandbox image"
+
+if ! xtool sdk status 2>/dev/null | grep -q '^Darwin SDK is installed'; then
+  cat >&2 <<'MSG'
+ios-build: the Darwin SDK is not installed yet.
+
+Run `ios-setup` with an Xcode.xip or a prebuilt darwin.xtoolsdk.  The host can
+mount one read-only with a sandbox share called ios-sdk; see
+sandbox/agents/opencode/README.md.
+MSG
+  exit 1
+fi
+
 [ -d /workspace ] || die "/workspace is missing"
+cd /workspace
 
-ssh_opts="-T -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
+if [ ! -f Package.swift ]; then
+  cat >&2 <<'MSG'
+ios-build: xtool builds SwiftPM apps and needs a Package.swift in /workspace.
 
-tar -C /workspace -czf - \
-  --exclude=.git \
-  --exclude=build \
-  --exclude=.build \
-  --exclude=node_modules \
-  --exclude=website/node_modules \
-  . | ssh $ssh_opts "$IOS_BUILDER"
+This workspace looks like a plain Xcode project.  The released xtool can
+package SwiftPM executables only; add a Package.swift + xtool.yml, or build on
+a Mac with `ios-build --remote` when the remote builder is configured.
+MSG
+  exit 1
+fi
+
+if [ ! -f xtool.yml ]; then
+  printf '%s\n' \
+    'ios-build: note: no xtool.yml found; xtool will use its default bundle settings.' \
+    'ios-build: see https://xtool.sh/documentation for product/info/entitlement options.' >&2
+fi
+
+printf 'ios-build: building with xtool (Swift %s)\n' "$(swift --version 2>/dev/null | head -n 1)"
+exec xtool dev build -c "${IOS_BUILD_CONFIGURATION:-debug}" "$@"

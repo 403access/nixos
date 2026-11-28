@@ -166,7 +166,7 @@ guest port instead with `agent-vm --port`.
 ## OpenCode + Mailr profile
 
 `sandbox/agents/opencode/` is a ready-to-run project profile: it builds an
-OpenCode image with git and Node tooling, clones
+OpenCode image with git, Node tooling, Swift and xtool, clones
 [`403access/mailr`](https://github.com/403access/mailr.git) into the exclusive
 workspace, and starts OpenCode inside the sandbox.
 
@@ -180,13 +180,14 @@ OpenCode config pins updates, allows edit/shell tools, and points at a small
 sandbox `AGENTS.md`. Use `/connect` in the TUI on the first run if no host
 OpenCode auth was copied.
 
-The guest is Linux and Mailr is a SwiftUI app, so the agent edits and reviews
-Swift but cannot run Xcode natively. An optional remote iOS builder can stream
-the workspace to a Mac with a forced-command build script; it is disabled until
-a host-side `ios-builder.env` and key are configured. Commit in the sandbox;
-push from the host or add credentials deliberately. See
+The guest is Linux and Mailr is a SwiftUI app. The image ships Swift and
+xtool, so the agent can compile iOS apps in the sandbox; Xcode, the simulator
+and device passthrough are not available. An optional remote builder can
+stream the workspace to a Mac with a forced-command build script and is used
+only with `ios-build --remote`. Commit in the sandbox; push from the host or
+add credentials deliberately. See
 [`agents/opencode/README.md`](agents/opencode/README.md) for options, profiles,
-the iOS builder setup and security notes.
+the iOS build setup and security notes.
 
 ## Configuration
 
