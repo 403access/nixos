@@ -1,0 +1,129 @@
+# Tank file index: read-only indexer + Prometheus + Grafana.
+#
+# The indexer mounts ${TANK_PATH} (default /mnt/tank) at /tank **read-only**.
+# Its SQLite index lives on the `index-data` volume, never on tank.
+#
+# Networks: `backend` is internal, so the indexer and Prometheus have no
+# egress.  Grafana is also attached to `edge` so its loopback port can be
+# published; it is the only container with a route off the project network.
+name: tank-index
+
+services:
+  indexer:
+    build:
+      context: ./indexer
+    image: tank-index:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    # Read/search only, so every directory is traversable even when it is
+    # owned by another user.  The tank mount is still kernel-enforced ``ro``.
+    cap_add:
+      - DAC_READ_SEARCH
+    security_opt:
+      - no-new-privileges:true
+    user: "0:0"
+    pids_limit: 128
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      INDEX_ROOT: /tank
+      INDEX_ROOT_LABEL: ${TANK_PATH:-/mnt/tank}
+      INDEX_DB: /data/index.db
+      SCAN_INTERVAL: ${SCAN_INTERVAL:-12h}
+      METRICS_CACHE_SECONDS: "30"
+      LOG_LEVEL: INFO
+    volumes:
+      # ``ro`` is enforced by the kernel mount, not by the indexer.
+      - "${TANK_PATH:-/mnt/tank}:/tank:ro"
+      # Writable only for the index database (WAL + shm).
+      - index-data:/data
+    networks:
+      - backend
+
+  prometheus:
+    image: docker.io/prom/prometheus:v2.55.1
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=90d
+      - --storage.tsdb.retention.size=2GB
+      - --web.listen-address=0.0.0.0:9090
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      indexer:
+        condition: service_started
+    networks:
+      - backend
+
+  grafana:
+    image: docker.io/grafana/grafana-oss:11.3.0
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "472:472"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+      - /var/log/grafana:rw,noexec,nosuid,size=16m
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_LOG_MODE: console
+      GF_PATHS_DATA: /var/lib/grafana
+      GF_PATHS_LOGS: /var/log/grafana
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    secrets:
+      # Compose file secrets keep the host file's mode.  The file is 0644
+      # inside a root-only 0700 directory so Grafana's UID 472 can read it;
+      # host users cannot traverse that directory.  (Compose ignores uid/gid/
+      # mode on file secrets, so those options are not used here.)
+      - grafana_admin_password
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      prometheus:
+        condition: service_started
+    networks:
+      - backend
+      - edge
+
+networks:
+  backend:
+    internal: true
+  edge:
+    driver: bridge
+
+volumes:
+  index-data:
+  prometheus-data:
+  grafana-data:
+
+secrets:
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password

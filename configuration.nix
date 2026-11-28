@@ -69,6 +69,7 @@
       ./desktop
       ./sandbox
       ./services
+      ./tank-index.nix
     ];
 
   # Choose the desktop profile.  `xfce` preserves the original setup;
@@ -93,6 +94,15 @@
 
   # Trusted project services run in Docker with per-project networks.
   myServices.enable = true;
+
+  # Read-only file index of /mnt/tank with Prometheus and Grafana in Docker.
+  # Grafana listens on 127.0.0.1:3000; the indexer never writes to the pool.
+  myTankIndex = {
+    enable = true;
+    tankPath = "/mnt/tank";
+    port = 3000;
+    scanInterval = "12h";
+  };
 
   nixpkgs.config.allowUnfree = true;
 

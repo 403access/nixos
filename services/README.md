@@ -10,11 +10,25 @@ they use the KVM microVMs from `mySandbox`.
   example/
     compose.yaml
     data/            # bind mounts, owned by the service user
+  tank-index/        # read-only tank indexer + Prometheus + Grafana
+    compose.yaml
+    indexer/
+    grafana/
+    prometheus/
+    secrets/         # generated Grafana admin password, never committed
 ```
 
 Images and layers stay in `/var/lib/docker` on the ext4 root. Do not move the
 Docker root onto `tank`: it is a 128K-record dataset holding your data, and
 Docker rewrites its storage constantly.
+
+### Tank file index
+
+`templates/tank-index` is deployed and started by the `myTankIndex` NixOS
+module (`tank-index.nix`), so it normally needs no manual step. It mounts
+`/mnt/tank` read-only, stores its SQLite index in a Docker volume, and exposes
+Grafana on `127.0.0.1:3000`. See [`docs/tank-index.md`](../docs/tank-index.md)
+for the metrics, password location and manual commands.
 
 ## Commands
 
