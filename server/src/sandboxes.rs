@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::{CommandRunner, RealCommandRunner};
 use crate::config::AppConfig;
-use crate::models::LogsResponse;
+use crate::models::{LogsResponse, NetworkSandbox};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct SandboxPort {
@@ -111,6 +111,10 @@ pub struct SandboxCreateRequest {
 /// without touching the host.
 pub trait SandboxProbe: Send + Sync {
     fn list(&self) -> SandboxList;
+    /// Host veth and guest addresses for the network topology page.
+    fn network_links(&self) -> Vec<NetworkSandbox> {
+        Vec::new()
+    }
     fn logs(&self, name: &str, lines: usize) -> Result<LogsResponse, String>;
     fn start(&self, name: &str) -> Result<(), String>;
     fn stop(&self, name: &str) -> Result<(), String>;
@@ -264,6 +268,46 @@ impl SandboxProbe for LocalSandboxes {
             shared_root: self.shares.to_string_lossy().to_string(),
             sandboxes,
         }
+    }
+
+    fn network_links(&self) -> Vec<NetworkSandbox> {
+        let state_dir = self.state_dir();
+        let Ok(entries) = fs::read_dir(&state_dir) else {
+            return Vec::new();
+        };
+
+        let mut links = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|value| value.to_str()) != Some("conf") {
+                continue;
+            }
+            let Some(name) = path.file_stem().and_then(|value| value.to_str()) else {
+                continue;
+            };
+            let Ok(content) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let Some(index) = state_index(&content) else {
+                continue;
+            };
+            let sandbox = parse_state(&content);
+            links.push(NetworkSandbox {
+                name: name.to_string(),
+                status: sandbox.status.clone(),
+                running: sandbox.running,
+                index,
+                namespace: format!("sbx-{name}"),
+                veth: format!("sbxh{index:03}"),
+                host_ip: format!("10.213.{index}.1"),
+                guest_ip: format!("10.213.{index}.2"),
+                online: sandbox.online,
+                lan: sandbox.lan,
+                ports: self.read_ports(name),
+            });
+        }
+        links.sort_by_key(|link| link.index);
+        links
     }
 
     fn logs(&self, name: &str, lines: usize) -> Result<LogsResponse, String> {
@@ -447,6 +491,16 @@ impl SandboxProbe for LocalSandboxes {
     }
 }
 
+fn state_index(content: &str) -> Option<u32> {
+    content.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        if key != "idx" {
+            return None;
+        }
+        unquote_shell(value).trim().parse::<u32>().ok()
+    })
+}
+
 fn parse_state(content: &str) -> Sandbox {
     let mut sandbox = Sandbox::default();
     for line in content.lines() {
@@ -619,6 +673,34 @@ mod tests {
         assert_eq!(sandbox.pid, Some(123));
         assert_eq!(sandbox.ports[0].host, 8080);
         assert!(sandbox.shares[0].read_only);
+    }
+
+    #[test]
+    fn derives_sandbox_network_links_from_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let sandboxes = local(&temp);
+        let state = temp.path().join("state-root/state");
+        fs::create_dir_all(&state).unwrap();
+        fs::write(
+            state.join("web.conf"),
+            "name=web\nidx=7\nonline=1\nlan=1\nstatus=running\n",
+        )
+        .unwrap();
+        fs::write(state.join("web.ports"), "127.0.0.1\t8080\t80\t20000\n").unwrap();
+
+        let links = sandboxes.network_links();
+        assert_eq!(links.len(), 1);
+        let link = &links[0];
+        assert_eq!(link.name, "web");
+        assert!(link.running);
+        assert!(link.online);
+        assert!(link.lan);
+        assert_eq!(link.index, 7);
+        assert_eq!(link.namespace, "sbx-web");
+        assert_eq!(link.veth, "sbxh007");
+        assert_eq!(link.host_ip, "10.213.7.1");
+        assert_eq!(link.guest_ip, "10.213.7.2");
+        assert_eq!(link.ports[0].guest, 80);
     }
 
     #[test]

@@ -177,6 +177,83 @@ pub struct StorageSnapshot {
     pub filesystems: Vec<FilesystemInfo>,
 }
 
+/// One network interface on the host, as seen by the kernel.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct NetworkInterface {
+    pub name: String,
+    /// `ethernet`, `wifi`, `bridge`, `bond`, `vlan`, `veth`, `wireguard`,
+    /// `vpn`, `virtual`, `loopback` or `other`.
+    pub kind: String,
+    /// `up`, `down` or another `operstate` value.
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mac: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mtu: Option<u32>,
+    pub addresses: Vec<String>,
+    /// Bridge, bond or VLAN this interface is enslaved to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master: Option<String>,
+    /// True for bridges, bonds, veths, tunnels and other synthetic devices.
+    #[serde(rename = "virtual")]
+    pub virtual_: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed_mbps: Option<u64>,
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+    /// Sandbox name when this is one of the per-sandbox host veths.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
+}
+
+/// One kernel routing-table entry.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct NetworkRoute {
+    pub destination: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<String>,
+    pub interface: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metric: Option<u32>,
+    /// `ipv4` or `ipv6`.
+    pub family: String,
+    pub default: bool,
+}
+
+/// The point-to-point link between the host and one sandbox network namespace.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct NetworkSandbox {
+    pub name: String,
+    pub status: String,
+    pub running: bool,
+    pub index: u32,
+    pub namespace: String,
+    pub veth: String,
+    pub host_ip: String,
+    pub guest_ip: String,
+    pub online: bool,
+    pub lan: bool,
+    pub ports: Vec<crate::sandboxes::SandboxPort>,
+}
+
+/// Host network architecture for the topology page in the web and iOS apps.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct NetworkTopology {
+    pub hostname: String,
+    pub generated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gateway_interface: Option<String>,
+    pub dns_servers: Vec<String>,
+    pub dns_search: Vec<String>,
+    pub interfaces: Vec<NetworkInterface>,
+    pub routes: Vec<NetworkRoute>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tailscale: Option<TailscaleInfo>,
+    pub sandboxes: Vec<NetworkSandbox>,
+}
+
 /// One systemd-logind session on the host.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct LoginSession {

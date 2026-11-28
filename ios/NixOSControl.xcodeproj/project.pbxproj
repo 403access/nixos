@@ -25,6 +25,7 @@
 		5467DB2517B6C5E7011B161F /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710868DDF0F713AC1CCD8491 /* APIClient.swift */; };
 		548A2D9978B9F48549A6D76A /* ServiceGroups.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8627A5B41E5BEA20C81F9121 /* ServiceGroups.swift */; };
 		576BD8796639D99ABAECF38A /* ThemesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3126E9EA88E2C1F93322F50 /* ThemesView.swift */; };
+		5BFE2F708CE351C52D661270 /* NetworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DB22696E6304C789648708B /* NetworkView.swift */; };
 		7857083C70588E95896C2859 /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76EFB762F279BAB92C83D977 /* Format.swift */; };
 		7944BD829F74CFDFA2B2BB2C /* APIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B82ED80E955E4479EDE48A9 /* APIModels.swift */; };
 		7EEC39C6238DA21ECC4C3613 /* MoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CFF488CBC5E68C3CD073073 /* MoreView.swift */; };
@@ -49,6 +50,7 @@
 		0C98735EBF25290620673100 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		15906E778701914915DFE644 /* wallpaper-whitesur.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wallpaper-whitesur.png"; sourceTree = "<group>"; };
 		1A4ED095D2199FF299B302E2 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		1DB22696E6304C789648708B /* NetworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkView.swift; sourceTree = "<group>"; };
 		298644C18EFFD993755BACAF /* FileExplorerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileExplorerView.swift; sourceTree = "<group>"; };
 		3B82ED80E955E4479EDE48A9 /* APIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIModels.swift; sourceTree = "<group>"; };
 		3F2F44FE93BC5EA58A0CD348 /* PeripheralsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeripheralsModels.swift; sourceTree = "<group>"; };
@@ -158,6 +160,7 @@
 				9F40E96BFEB194855DADBCBB /* GenerationDiffView.swift */,
 				4E66D570D356FBB072472CC3 /* LogsView.swift */,
 				9CFF488CBC5E68C3CD073073 /* MoreView.swift */,
+				1DB22696E6304C789648708B /* NetworkView.swift */,
 				4876916A76984E4397C9D3B7 /* PeripheralsView.swift */,
 				B76017B5E09830D30B978218 /* ResourcesView.swift */,
 				AA0875DFC20579C2B3D91924 /* SandboxesView.swift */,
@@ -278,6 +281,7 @@
 				94362275A30E5E3E5184DF7D /* Keychain.swift in Sources */,
 				04146CA8C481C6FE02F7CED9 /* LogsView.swift in Sources */,
 				7EEC39C6238DA21ECC4C3613 /* MoreView.swift in Sources */,
+				5BFE2F708CE351C52D661270 /* NetworkView.swift in Sources */,
 				AE8054F791B900FE92BFD0FA /* NixOSControlApp.swift in Sources */,
 				E813E52934C368019D094B74 /* PeripheralsModels.swift in Sources */,
 				4B23758537BE832521227DE7 /* PeripheralsView.swift in Sources */,

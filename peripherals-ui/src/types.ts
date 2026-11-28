@@ -502,11 +502,63 @@ export interface SandboxCreateRequest {
   command?: string[];
 }
 
+export interface NetworkInterface {
+  name: string;
+  kind: string;
+  state: string;
+  mac?: string | null;
+  mtu?: number | null;
+  addresses: string[];
+  master?: string | null;
+  virtual: boolean;
+  speed_mbps?: number | null;
+  rx_bytes: number;
+  tx_bytes: number;
+  sandbox?: string | null;
+}
+
+export interface NetworkRoute {
+  destination: string;
+  gateway?: string | null;
+  interface: string;
+  metric?: number | null;
+  family: string;
+  default: boolean;
+}
+
+export interface NetworkSandbox {
+  name: string;
+  status: string;
+  running: boolean;
+  index: number;
+  namespace: string;
+  veth: string;
+  host_ip: string;
+  guest_ip: string;
+  online: boolean;
+  lan: boolean;
+  ports: SandboxPort[];
+}
+
+export interface NetworkTopology {
+  hostname: string;
+  generated_at: string;
+  gateway?: string | null;
+  gateway_interface?: string | null;
+  dns_servers: string[];
+  dns_search: string[];
+  interfaces: NetworkInterface[];
+  routes: NetworkRoute[];
+  tailscale: TailscaleInfo | null;
+  sandboxes: NetworkSandbox[];
+}
+
 export type AppTab =
   | "dashboard"
   | "sessions"
   | "services"
   | "sandboxes"
+  | "network"
   | "resources"
   | "logs"
   | "themes"

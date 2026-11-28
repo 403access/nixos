@@ -75,6 +75,7 @@ routes remain same-origin.
 | --- | --- | --- |
 | `GET` | `/api/health` | Version and hostname |
 | `GET` | `/api/status` | Full system snapshot |
+| `GET` | `/api/network` | Interfaces, routes, DNS, VPN and sandbox links |
 | `GET` | `/api/peripherals` | Logitech receiver and paired devices (read-only) |
 | `GET` | `/api/services` | systemd service units |
 | `POST` | `/api/services/{unit}/{action}` | Start/stop/restart/enable/… |

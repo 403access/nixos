@@ -10,6 +10,7 @@ import type {
   ServiceUnit,
   SessionDetail,
   SessionsResponse,
+  NetworkTopology,
   ResourceUsage,
   ResourceHistory,
   ResourceHistoryMetric,
@@ -116,6 +117,13 @@ export function getStatusHistory(
     token,
     withQuery("/api/status/history", { minutes, limit }),
   );
+}
+
+export function getNetwork(
+  serverUrl: string,
+  token: string,
+): Promise<NetworkTopology> {
+  return request<NetworkTopology>(serverUrl, token, "/api/network");
 }
 
 export function getResources(

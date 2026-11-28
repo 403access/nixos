@@ -105,6 +105,13 @@ Values refresh automatically; CPU is relative to one core and can exceed 100% on
 multi-core machines. Network rates come from per-socket TCP counters, so UDP
 traffic is not included.
 
+## Network
+
+Open **Dashboard → Network** or **More → Network** to see the host topology:
+the default gateway and DNS, physical and virtual interfaces with their
+addresses and bridge/VLAN membership, the routing table, Tailscale identity and
+the point-to-point host link for each agent sandbox. The page is read-only.
+
 ## Services
 
 The **Services** tab groups units by role (NixOS Control, Virtualization, Desktop,
@@ -167,7 +174,7 @@ fixture server:
 
 - `NIXOS_CONTROL_SERVER`
 - `NIXOS_CONTROL_TOKEN`
-- `NIXOS_CONTROL_TAB` (`dashboard`, `sessions`, `services`, `sandboxes`, `more`, `storage`, `system`, `settings`)
+- `NIXOS_CONTROL_TAB` (`dashboard`, `sessions`, `services`, `sandboxes`, `more`, `network`, `storage`, `system`, `settings`)
 
 They are ignored in release builds.
 

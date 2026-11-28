@@ -2,6 +2,7 @@ pub mod addresses;
 pub mod cpu;
 pub mod generations;
 pub mod logs;
+pub mod network;
 pub mod services;
 pub mod sessions;
 pub mod status;
@@ -15,8 +16,8 @@ use std::time::Duration;
 use crate::commands::{CommandRunner, RealCommandRunner};
 use crate::config::AppConfig;
 use crate::models::{
-    Generation, GenerationDiff, HistoryEntry, LoginSession, LogsResponse, ServiceUnit, Status,
-    StorageSnapshot,
+    Generation, GenerationDiff, HistoryEntry, LoginSession, LogsResponse, NetworkTopology,
+    ServiceUnit, Status, StorageSnapshot,
 };
 
 /// Filesystem roots used by the system probe. Tests replace these with fixture
@@ -48,6 +49,9 @@ pub trait SystemProbe: Send + Sync {
     fn collect_status(&self) -> Status;
     fn collect_services(&self) -> Vec<ServiceUnit>;
     fn collect_storage(&self) -> StorageSnapshot;
+    fn collect_network(&self) -> NetworkTopology {
+        NetworkTopology::default()
+    }
     fn collect_generations(&self) -> Vec<Generation>;
     /// Package-level differences between two NixOS generations.
     fn generation_diff(&self, _from: i32, _to: i32) -> Result<GenerationDiff, String> {
@@ -140,6 +144,10 @@ impl SystemProbe for LocalSystem {
 
     fn collect_storage(&self) -> StorageSnapshot {
         storage::collect_storage(self.runner.as_ref())
+    }
+
+    fn collect_network(&self) -> NetworkTopology {
+        network::collect_network(self.runner.as_ref(), &self.paths)
     }
 
     fn collect_generations(&self) -> Vec<Generation> {

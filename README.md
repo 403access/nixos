@@ -621,6 +621,7 @@ Authorization: Bearer <token>
 | `GET` | `/api/services` | systemd service units |
 | `POST` | `/api/services/{unit}/{action}` | `start`, `stop`, `restart`, `reload`, `enable`, `disable`, `reset-failed`, … |
 | `GET` | `/api/services/{unit}/logs?lines=200` | Service journal |
+| `GET` | `/api/network` | Interfaces, routes, DNS, VPN and sandbox links |
 | `GET` | `/api/storage` | Pools, datasets, filesystems |
 | `GET` | `/api/storage/files` | Read-only directory listing and search |
 | `GET` | `/api/storage/pools/{name}` | `zpool status` output |
@@ -788,7 +789,7 @@ In `DEBUG` builds, these environment variables can point the app at a local fixt
 
 - `NIXOS_CONTROL_SERVER`
 - `NIXOS_CONTROL_TOKEN`
-- `NIXOS_CONTROL_TAB` (`dashboard`, `sessions`, `services`, `sandboxes`, `more`, `storage`, `system`, `settings`)
+- `NIXOS_CONTROL_TAB` (`dashboard`, `sessions`, `services`, `sandboxes`, `more`, `network`, `storage`, `system`, `settings`)
 
 They are ignored in release builds.
 

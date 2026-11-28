@@ -6,6 +6,7 @@ import { NixOSControlProvider, useNixOSControl } from "./store";
 import type { AppTab } from "./types";
 import DashboardView from "./views/DashboardView";
 import LogsView from "./views/LogsView";
+import NetworkView from "./views/NetworkView";
 import PeripheralsView from "./views/PeripheralsView";
 import ResourcesView from "./views/ResourcesView";
 import SandboxesView from "./views/SandboxesView";
@@ -21,6 +22,7 @@ const NAV: Array<{ id: AppTab; label: string; icon: string }> = [
   { id: "sessions", label: "Sessions", icon: "◷" },
   { id: "services", label: "Services", icon: "⚙" },
   { id: "sandboxes", label: "Sandboxes", icon: "▣" },
+  { id: "network", label: "Network", icon: "⇄" },
   { id: "resources", label: "Resources", icon: "▥" },
   { id: "logs", label: "Logs", icon: "≣" },
   { id: "themes", label: "Themes", icon: "◑" },
@@ -88,6 +90,9 @@ function Shell() {
         break;
       case "sandboxes":
         void store.loadSandboxes();
+        break;
+      case "network":
+        void store.loadNetwork();
         break;
       case "storage":
         void store.loadStorage();
@@ -178,6 +183,7 @@ function Shell() {
         {tab === "sessions" ? <SessionsView /> : null}
         {tab === "services" ? <ServicesView /> : null}
         {tab === "sandboxes" ? <SandboxesView /> : null}
+        {tab === "network" ? <NetworkView /> : null}
         {tab === "resources" ? <ResourcesView /> : null}
         {tab === "logs" ? <LogsView /> : null}
         {tab === "themes" ? <ThemesView /> : null}

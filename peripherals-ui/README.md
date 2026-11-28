@@ -17,6 +17,9 @@ view directly. The `nixos-control.desktop` icon on the NixOS desktop uses
   journal logs.
 - **Sandboxes** — create, start, stop, restart and remove agent microVMs, and
   read their runtime logs.
+- **Network** — host topology: default gateway and DNS, physical and virtual
+  interfaces, bridge/VLAN membership, the routing table, Tailscale identity and
+  the point-to-point links to sandbox network namespaces.
 - **Resources** — CPU, memory, disk and network I/O by service, app, sandbox
   and process, with sortable tables, time-series charts and per-consumer details.
 - **Logs** — parsed journals with severity filters, search, follow-tail,

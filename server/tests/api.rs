@@ -16,8 +16,8 @@ use nixos_control::history::StatusHistory;
 use nixos_control::jobs::{Job, JobLauncher};
 use nixos_control::models::{
     CpuInfo, DatasetInfo, FilesystemInfo, Generation, GenerationDiff, GenerationDiffEntry,
-    HistoryEntry, LogEntry, LoginSession, LogsResponse, PoolInfo, ServiceUnit, Status,
-    StorageSnapshot,
+    HistoryEntry, LogEntry, LoginSession, LogsResponse, NetworkInterface, NetworkRoute,
+    NetworkSandbox, NetworkTopology, PoolInfo, ServiceUnit, Status, StorageSnapshot,
 };
 use nixos_control::peripherals::{
     BatteryInfo, DeviceInfo, FirmwareEntry, PeripheralProbe, ProbeReport, ReceiverInfo, SignalInfo,
@@ -147,6 +147,26 @@ impl SandboxProbe for MockSandboxes {
                 }],
             }],
         }
+    }
+
+    fn network_links(&self) -> Vec<NetworkSandbox> {
+        vec![NetworkSandbox {
+            name: "demo".to_string(),
+            status: "running".to_string(),
+            running: true,
+            index: 2,
+            namespace: "sbx-demo".to_string(),
+            veth: "sbxh002".to_string(),
+            host_ip: "10.213.2.1".to_string(),
+            guest_ip: "10.213.2.2".to_string(),
+            online: true,
+            lan: false,
+            ports: vec![SandboxPort {
+                address: "127.0.0.1".to_string(),
+                host: 8080,
+                guest: 80,
+            }],
+        }]
     }
 
     fn logs(&self, name: &str, lines: usize) -> Result<LogsResponse, String> {
@@ -563,6 +583,57 @@ impl SystemProbe for MockSystem {
         }
     }
 
+    fn collect_network(&self) -> NetworkTopology {
+        NetworkTopology {
+            hostname: "fixture-host".to_string(),
+            generated_at: "2026-01-01T00:00:00Z".to_string(),
+            gateway: Some("192.168.1.1".to_string()),
+            gateway_interface: Some("enp5s0".to_string()),
+            dns_servers: vec!["1.1.1.1".to_string()],
+            dns_search: vec!["lan".to_string()],
+            interfaces: vec![
+                NetworkInterface {
+                    name: "enp5s0".to_string(),
+                    kind: "ethernet".to_string(),
+                    state: "up".to_string(),
+                    mac: Some("aa:bb:cc:dd:ee:ff".to_string()),
+                    mtu: Some(1500),
+                    addresses: vec!["192.168.1.10/24".to_string()],
+                    master: None,
+                    virtual_: false,
+                    speed_mbps: Some(1000),
+                    rx_bytes: 10,
+                    tx_bytes: 20,
+                    sandbox: None,
+                },
+                NetworkInterface {
+                    name: "sbxh002".to_string(),
+                    kind: "veth".to_string(),
+                    state: "up".to_string(),
+                    mac: None,
+                    mtu: Some(1500),
+                    addresses: vec!["10.213.2.1/30".to_string()],
+                    master: None,
+                    virtual_: true,
+                    speed_mbps: None,
+                    rx_bytes: 0,
+                    tx_bytes: 0,
+                    sandbox: None,
+                },
+            ],
+            routes: vec![NetworkRoute {
+                destination: "0.0.0.0/0".to_string(),
+                gateway: Some("192.168.1.1".to_string()),
+                interface: "enp5s0".to_string(),
+                metric: Some(100),
+                family: "ipv4".to_string(),
+                default: true,
+            }],
+            tailscale: None,
+            sandboxes: Vec::new(),
+        }
+    }
+
     fn collect_generations(&self) -> Vec<Generation> {
         vec![Generation {
             number: 12,
@@ -970,6 +1041,27 @@ async fn status_returns_the_system_snapshot() {
     assert_eq!(value["generation"], 12);
     assert_eq!(value["capabilities"]["rebuild"], true);
     assert!(value.get("tailscale").is_none());
+}
+
+#[tokio::test]
+async fn network_returns_the_host_topology() {
+    let fixture = fixture();
+    let (status, _, body) = get(&fixture, "/api/network").await;
+    assert_eq!(status, StatusCode::OK);
+    let value = json(&body);
+    assert_eq!(value["hostname"], "fixture-host");
+    assert_eq!(value["gateway"], "192.168.1.1");
+    assert_eq!(value["gateway_interface"], "enp5s0");
+    assert_eq!(value["dns_servers"][0], "1.1.1.1");
+    assert_eq!(value["interfaces"][0]["name"], "enp5s0");
+    assert_eq!(value["interfaces"][0]["kind"], "ethernet");
+    assert_eq!(value["routes"][0]["destination"], "0.0.0.0/0");
+    // Sandboxes are attached and the host veth is labelled with the sandbox.
+    assert_eq!(value["sandboxes"][0]["name"], "demo");
+    assert_eq!(value["sandboxes"][0]["veth"], "sbxh002");
+    assert_eq!(value["sandboxes"][0]["host_ip"], "10.213.2.1");
+    assert_eq!(value["sandboxes"][0]["guest_ip"], "10.213.2.2");
+    assert_eq!(value["interfaces"][1]["sandbox"], "demo");
 }
 
 #[tokio::test]

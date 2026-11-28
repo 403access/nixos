@@ -1,7 +1,70 @@
+use std::collections::HashMap;
 use std::net::IpAddr;
 
 use nix::ifaddrs::getifaddrs;
 use nix::net::if_::InterfaceFlags;
+
+/// Per-interface addresses with their prefix length, for the network topology
+/// page. Loopback and link-local addresses are included because they are part
+/// of the host's network architecture.
+pub fn collect_interface_addresses() -> HashMap<String, Vec<String>> {
+    let mut addresses: HashMap<String, Vec<String>> = HashMap::new();
+    let Ok(interfaces) = getifaddrs() else {
+        return addresses;
+    };
+
+    for interface in interfaces {
+        let Some(address) = interface.address else {
+            continue;
+        };
+
+        let entry = if let Some(inet) = address.as_sockaddr_in() {
+            let prefix = interface
+                .netmask
+                .as_ref()
+                .and_then(|mask| mask.as_sockaddr_in())
+                .map(|mask| u32::from(mask.ip()).count_ones())
+                .unwrap_or(32);
+            Some((IpAddr::V4(inet.ip()), prefix))
+        } else {
+            interface
+                .netmask
+                .as_ref()
+                .and_then(|mask| mask.as_sockaddr_in6())
+                .and_then(|_| address.as_sockaddr_in6())
+                .map(|inet| {
+                    let prefix = interface
+                        .netmask
+                        .as_ref()
+                        .and_then(|mask| mask.as_sockaddr_in6())
+                        .map(|mask| u128::from(mask.ip()).count_ones())
+                        .unwrap_or(128);
+                    (IpAddr::V6(inet.ip()), prefix)
+                })
+        };
+
+        if let Some((ip, prefix)) = entry {
+            addresses
+                .entry(interface.interface_name)
+                .or_default()
+                .push(format!("{ip}/{prefix}"));
+        }
+    }
+
+    for values in addresses.values_mut() {
+        values.sort_by(|left, right| {
+            let left_ipv6 = left.contains(':');
+            let right_ipv6 = right.contains(':');
+            match left_ipv6.cmp(&right_ipv6) {
+                std::cmp::Ordering::Equal => left.cmp(right),
+                other => other,
+            }
+        });
+        values.dedup();
+    }
+
+    addresses
+}
 
 /// Enumerate non-loopback, non-link-local addresses on interfaces that are up.
 /// IPv4 addresses are sorted before IPv6 addresses, matching the Go server.

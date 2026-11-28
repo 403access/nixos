@@ -206,7 +206,14 @@ export default function DashboardView({
         </Card>
       ) : null}
 
-      <Card title="Network">
+      <Card
+        title="Network"
+        action={
+          <button type="button" className="button ghost" onClick={() => onNavigate("network")}>
+            Topology
+          </button>
+        }
+      >
         {status.addresses.length === 0 ? (
           <p className="muted">No network addresses reported.</p>
         ) : (

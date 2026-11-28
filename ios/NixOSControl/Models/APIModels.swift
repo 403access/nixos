@@ -97,6 +97,101 @@ struct TailscaleInfo: Decodable {
     let state: String
 }
 
+struct NetworkTopology: Decodable {
+    let hostname: String
+    let generatedAt: String
+    let gateway: String?
+    let gatewayInterface: String?
+    let dnsServers: [String]
+    let dnsSearch: [String]
+    let interfaces: [NetworkInterfaceInfo]
+    let routes: [NetworkRoute]
+    let tailscale: TailscaleInfo?
+    let sandboxes: [NetworkSandbox]
+}
+
+struct NetworkInterfaceInfo: Decodable, Identifiable {
+    let name: String
+    let kind: String
+    let state: String
+    let mac: String?
+    let mtu: Int?
+    let addresses: [String]
+    let master: String?
+    let virtual: Bool
+    let speedMbps: Int?
+    let rxBytes: Int64
+    let txBytes: Int64
+    let sandbox: String?
+
+    var id: String { name }
+
+    var isUp: Bool { state == "up" }
+
+    var kindLabel: String {
+        switch kind {
+        case "wireguard": return "wireguard"
+        case "vpn": return "tunnel"
+        default: return kind
+        }
+    }
+
+    var icon: String {
+        switch kind {
+        case "wifi": return "wifi"
+        case "ethernet": return "cable.connector"
+        case "bridge": return "point.3.connected.trianglepath.dotted"
+        case "bond": return "link"
+        case "vlan": return "arrow.triangle.branch"
+        case "veth": return "arrow.triangle.swap"
+        case "wireguard", "vpn": return "lock.shield"
+        case "loopback": return "arrow.triangle.2.circlepath"
+        default: return "network"
+        }
+    }
+}
+
+struct NetworkRoute: Decodable, Identifiable {
+    let destination: String
+    let gateway: String?
+    let interface: String
+    let metric: Int?
+    let family: String
+    let isDefault: Bool
+
+    var id: String { "\(family)|\(destination)|\(interface)|\(gateway ?? "")" }
+
+    private enum CodingKeys: String, CodingKey {
+        case destination
+        case gateway
+        case interface
+        case metric
+        case family
+        case isDefault = "default"
+    }
+}
+
+struct NetworkSandbox: Decodable, Identifiable {
+    let name: String
+    let status: String
+    let running: Bool
+    let index: Int
+    let namespace: String
+    let veth: String
+    let hostIp: String
+    let guestIp: String
+    let online: Bool
+    let lan: Bool
+    let ports: [SandboxPort]
+
+    var id: String { name }
+
+    var networkLabel: String {
+        if !online { return "offline" }
+        return lan ? "internet + LAN" : "internet"
+    }
+}
+
 struct ServiceCounts: Decodable {
     let running: Int
     let failed: Int

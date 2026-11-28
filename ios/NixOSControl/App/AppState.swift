@@ -27,6 +27,7 @@ final class AppState: ObservableObject {
     @Published private(set) var sandboxes: [Sandbox] = []
     @Published private(set) var sandboxList: SandboxList?
     @Published private(set) var storage: StorageSnapshot?
+    @Published private(set) var network: NetworkTopology?
     @Published private(set) var generations: [Generation] = []
     @Published private(set) var peripherals: PeripheralsReport?
     @Published private(set) var sessions: [SessionSummary] = []
@@ -44,6 +45,7 @@ final class AppState: ObservableObject {
     @Published private(set) var isLoadingServices = false
     @Published private(set) var isLoadingSandboxes = false
     @Published private(set) var isLoadingStorage = false
+    @Published private(set) var isLoadingNetwork = false
     @Published private(set) var isLoadingGenerations = false
     @Published var lastError: String?
     @Published private(set) var lastUpdated: Date?
@@ -161,6 +163,8 @@ final class AppState: ObservableObject {
             sessions = []
             resources = nil
             themes = nil
+            network = nil
+            isLoadingNetwork = false
             await refreshStatus()
             return nil
         } catch {
@@ -182,6 +186,8 @@ final class AppState: ObservableObject {
         sandboxList = nil
         isLoadingSandboxes = false
         storage = nil
+        network = nil
+        isLoadingNetwork = false
         generations = []
         peripherals = nil
         isLoadingPeripherals = false
@@ -311,6 +317,19 @@ final class AppState: ObservableObject {
 
         do {
             storage = try await client.get("/api/storage")
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func loadNetwork() async {
+        guard let client, !isLoadingNetwork else { return }
+        isLoadingNetwork = true
+        defer { isLoadingNetwork = false }
+
+        do {
+            network = try await client.get("/api/network")
             lastError = nil
         } catch {
             lastError = error.localizedDescription

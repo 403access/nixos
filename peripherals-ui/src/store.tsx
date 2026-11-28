@@ -21,6 +21,7 @@ import type {
   ResourceUsage,
   Sandbox,
   SandboxCreateRequest,
+  NetworkTopology,
   SandboxList,
   ServiceUnit,
   SessionDetail,
@@ -47,7 +48,8 @@ type LoadingKey =
   | "peripherals"
   | "sessions"
   | "jobs"
-  | "sandboxes";
+  | "sandboxes"
+  | "network";
 
 const STORAGE_KEY = "nixos-control.settings";
 const LEGACY_STORAGE_KEY = "nixos-control.peripherals.settings";
@@ -60,6 +62,7 @@ const EMPTY_LOADING: Record<LoadingKey, boolean> = {
   sessions: false,
   jobs: false,
   sandboxes: false,
+  network: false,
 };
 
 interface Store {
@@ -73,6 +76,7 @@ interface Store {
   peripherals: ProbeReport | null;
   sessions: SessionSummary[];
   jobs: Job[];
+  network: NetworkTopology | null;
   activeJob: Job | null;
   loading: Record<LoadingKey, boolean>;
   error: string | null;
@@ -104,6 +108,7 @@ interface Store {
   performSandboxAction(name: string, action: string): Promise<string | null>;
   createSandbox(request: SandboxCreateRequest): Promise<Job | null>;
   fetchSandboxLogs(name: string, lines: number): Promise<LogsResponse | null>;
+  loadNetwork(): Promise<void>;
   loadStorage(): Promise<void>;
   loadGenerations(): Promise<void>;
   fetchGenerationDiff(from: number, to: number): Promise<GenerationDiff | null>;
@@ -144,6 +149,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
   const [peripherals, setPeripherals] = useState<ProbeReport | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [network, setNetwork] = useState<NetworkTopology | null>(null);
   const [activeJob, setActiveJob] = useState<Job | null>(null);
   const [loading, setLoading] = useState(EMPTY_LOADING);
   const [error, setError] = useState<string | null>(null);
@@ -388,6 +394,21 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
     },
     [settings],
   );
+
+  const loadNetwork = useCallback(async () => {
+    if (!settings) {
+      return;
+    }
+    setLoadingKey("network", true);
+    try {
+      setNetwork(await api.getNetwork(settings.serverUrl, settings.token));
+      setError(null);
+    } catch (cause) {
+      setError(api.errorMessage(cause));
+    } finally {
+      setLoadingKey("network", false);
+    }
+  }, [settings, setLoadingKey]);
 
   const loadStorage = useCallback(async () => {
     if (!settings) {
@@ -758,6 +779,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       peripherals,
       sessions,
       jobs,
+      network,
       activeJob,
       loading,
       error,
@@ -779,6 +801,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       performSandboxAction,
       createSandbox,
       fetchSandboxLogs,
+      loadNetwork,
       loadStorage,
       loadGenerations,
       fetchGenerationDiff,
@@ -808,6 +831,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       peripherals,
       sessions,
       jobs,
+      network,
       activeJob,
       loading,
       error,
@@ -829,6 +853,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       performSandboxAction,
       createSandbox,
       fetchSandboxLogs,
+      loadNetwork,
       loadStorage,
       loadGenerations,
       fetchGenerationDiff,

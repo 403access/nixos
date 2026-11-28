@@ -326,6 +326,22 @@ struct DashboardView: View {
                     )
                 }
             }
+
+            Divider()
+            NavigationLink {
+                NetworkView()
+            } label: {
+                HStack(spacing: 10) {
+                    Label("View topology", systemImage: "point.3.connected.trianglepath.dotted")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.accent)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.textMuted)
+                }
+            }
+            .buttonStyle(.plain)
         }
     }
 

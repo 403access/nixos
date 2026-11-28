@@ -60,7 +60,7 @@ private enum LaunchConfiguration {
             return .services
         case "sandboxes":
             return .sandboxes
-        case "more", "storage", "system", "settings":
+        case "more", "network", "storage", "system", "settings":
             return .more
         default:
             break
@@ -72,6 +72,8 @@ private enum LaunchConfiguration {
     static let morePath: [MoreDestination] = {
         #if DEBUG
         switch ProcessInfo.processInfo.environment["NIXOS_CONTROL_TAB"] {
+        case "network":
+            return [.network]
         case "storage":
             return [.storage]
         case "system":

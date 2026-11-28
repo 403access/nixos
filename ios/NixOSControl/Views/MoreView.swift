@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum MoreDestination: Hashable {
+    case network
     case storage
     case system
     case settings
@@ -16,6 +17,12 @@ struct MoreView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                NavigationLink(value: MoreDestination.network) {
+                    Label("Network", systemImage: "network")
+                }
+                .listRowBackground(Theme.surface)
+                .listRowSeparatorTint(Theme.border)
+
                 NavigationLink(value: MoreDestination.storage) {
                     Label("Storage", systemImage: "internaldrive")
                 }
@@ -41,6 +48,8 @@ struct MoreView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: MoreDestination.self) { destination in
                 switch destination {
+                case .network:
+                    NetworkView()
                 case .storage:
                     StorageView()
                 case .system:

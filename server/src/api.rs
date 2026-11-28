@@ -54,6 +54,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/health", get(health))
         .route("/api/status", get(status))
         .route("/api/status/history", get(status_history))
+        .route("/api/network", get(network))
         .route("/api/resources", get(resources))
         .route("/api/resources/history", get(resource_history))
         .route("/api/themes", get(theme_catalog))
@@ -430,6 +431,45 @@ async fn status(State(state): State<AppState>) -> Response {
 struct StatusHistoryQuery {
     minutes: Option<String>,
     limit: Option<String>,
+}
+
+async fn network(State(state): State<AppState>) -> Response {
+    let system = state.system.clone();
+    let sandboxes = state.sandboxes.clone();
+    let allow_sandboxes = state.config.allow_sandboxes;
+    match blocking(move || {
+        let mut topology = system.collect_network();
+        if allow_sandboxes {
+            let mut links = sandboxes.network_links();
+            for link in &mut links {
+                if let Some(interface) = topology
+                    .interfaces
+                    .iter_mut()
+                    .find(|interface| interface.name == link.veth)
+                {
+                    if let Some(host) = interface
+                        .addresses
+                        .iter()
+                        .find(|address| !address.contains(':'))
+                    {
+                        let host_ip = host.split('/').next().unwrap_or(host).to_string();
+                        if let Some((prefix, _)) = host_ip.rsplit_once('.') {
+                            link.guest_ip = format!("{prefix}.2");
+                        }
+                        link.host_ip = host_ip;
+                    }
+                    interface.sandbox = Some(link.name.clone());
+                }
+            }
+            topology.sandboxes = links;
+        }
+        topology
+    })
+    .await
+    {
+        Ok(topology) => json_response(StatusCode::OK, &topology),
+        Err(()) => internal_error(),
+    }
 }
 
 async fn status_history(
