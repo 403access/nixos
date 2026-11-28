@@ -52,7 +52,7 @@ Then open <http://127.0.0.1:3000/>.
 ```
 
 Tools: `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
-`tank_status`.
+`tank_status`, `tank_coverage`.
 
 ## Endpoints
 
@@ -61,6 +61,7 @@ Tools: `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
 | `GET /metrics` | Prometheus text metrics |
 | `GET /healthz` | Liveness, scan and worker state |
 | `GET /api/ai/status` | Extraction and embedding progress |
+| `GET /api/ai/coverage?group=top\|ext&limit=` | Coverage/quality rows for analysis |
 | `GET /api/ai/search?q=&mode=&limit=` | Hybrid/text/semantic/metadata search |
 | `GET /api/ai/file?path=&start=&count=` | Extracted chunks or raw text |
 | `GET /api/ai/file-info?path=` | Metadata and extraction status |
@@ -88,6 +89,7 @@ on that network to query it. MCP is the published loopback endpoint.
 | `AI_SENSITIVE_FILTER` | `1` | Skip/purge credential-looking content |
 | `AI_MODEL` | multilingual MiniLM | Embedding model baked into the image |
 | `AI_MAX_FILE_BYTES` | `104857600` | Content extraction limit |
+| `AI_COVERAGE_CACHE_SECONDS` | `120` | Cache for coverage joins |
 | `AI_EXCLUDE_NAMES` | credential list | Path segments excluded from content indexing (empty disables) |
 | `AI_EXCLUDE_PATHS` | — | Relative prefixes excluded from content indexing |
 | `INDEX_EXCLUDE` | — | Extra names to skip (`.zfs`, `lost+found` always skipped) |

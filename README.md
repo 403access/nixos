@@ -21,7 +21,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Logs** — parsed system and service journals with severity filters, search, follow-tail, repeat collapsing and expandable metadata.
 - **Themes** — desktop profile, GTK theme and wallpaper gallery with screenshots, details and one-click apply.
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
-- **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction and embedding progress; the indexer cannot write to the pool.
+- **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the indexer cannot write to the pool.
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
 - **Peripherals** — Logitech receiver details, paired devices, battery, signal strength, and firmware, read over HID++.
 - **Agent sandboxes** — untrusted agents and their Docker containers run in KVM microVMs with a separate kernel and network namespace. The host can reach a sandbox; a sandbox cannot reach the host or another sandbox. Work is shared only through an exclusive workspace or explicit `--share` folders. The web console and iOS app can list, create, start, stop, remove and read logs from sandboxes.
@@ -105,8 +105,8 @@ LLM agents connect to the MCP server at `http://127.0.0.1:9109/mcp`:
 }
 ```
 
-The tools are `tank_search`, `tank_read`, `tank_file_info`, `tank_list` and
-`tank_status`. From the Mac, forward the ports over SSH:
+The tools are `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
+`tank_status` and `tank_coverage`. From the Mac, forward the ports over SSH:
 
 ```bash
 ssh -N -L 3000:127.0.0.1:3000 -L 9109:127.0.0.1:9109 nixos@192.168.178.5

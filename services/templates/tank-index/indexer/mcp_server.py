@@ -119,6 +119,21 @@ def tank_status() -> dict:
     return _get("/api/ai/status")
 
 
+@mcp.tool()
+def tank_coverage(group: str = "top", limit: int = 50) -> dict:
+    """Show coverage and indexing quality by folder or extension.
+
+    Args:
+        group: "top" for first path components or "ext" for file extensions.
+        limit: Number of rows (1-200).
+    """
+    return _get(
+        "/api/ai/coverage",
+        {"group": group if group in ("top", "ext") else "top",
+         "limit": max(1, min(int(limit), 200))},
+    )
+
+
 if __name__ == "__main__":
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO").upper(),

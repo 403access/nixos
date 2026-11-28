@@ -157,6 +157,17 @@ are documented in the previous version; the AI additions are:
 | `tank_index_ai_ocr_documents` | Documents that used OCR |
 | `tank_index_ai_vector_store` | 1 when sqlite-vec is loaded |
 | `tank_index_ai_model_info{model,dim}` | Embedding model metadata |
+| `tank_index_ai_files_missing_document` | Metadata files without an AI document |
+| `tank_index_ai_documents_ok_without_chunks` | Successful extractions that produced no chunks |
+| `tank_index_ai_documents_orphaned` | AI documents whose files disappeared |
+| `tank_index_ai_pending_bytes` / `tank_index_ai_pending_oldest_seconds` | Extraction backlog size and age |
+| `tank_index_ai_files_by_top{top}` / `tank_index_ai_documents_by_top{top,state}` | Coverage by folder |
+| `tank_index_ai_files_by_ext{ext}` / `tank_index_ai_documents_by_ext{ext,state}` | Coverage by extension |
+| `tank_index_ai_chunks_by_top` / `tank_index_ai_embedded_by_top` | Chunk and embedding density by folder |
+| `tank_index_ai_pending_bytes_by_top` / `_by_ext` | Where the remaining work is concentrated |
+| `tank_index_ai_skipped_reason{reason}` | Dominant skip/exclusion/error reasons |
+| `tank_index_ai_hardlink_paths` / `_bytes` | Potential duplicate work from hard links |
+| `tank_index_ai_extracted_total` / `_skipped_total` / `_errors_total` / `_embedded_total` | Cumulative counters for `rate()` |
 
 Existing metadata series such as `tank_index_files_total`,
 `tank_index_bytes_total`, `tank_index_last_scan_duration_seconds` and
@@ -168,6 +179,41 @@ Dashboards:
   distribution, age/size buckets, scan health.
 - **Tank → Tank AI index** — extraction/embedding queues, chunks, embedding
   progress, workers, OCR count, vector store.
+- **Tank → Tank AI coverage** — coverage by folder and extension, pending
+  bytes/age, skip reasons, extraction/embedding rates, zero-chunk and orphan
+  documents, hard-link duplication.
+
+### Coverage views
+
+The index DB contains read-only SQL views for ad-hoc analysis:
+
+| View | Purpose |
+| --- | --- |
+| `ai_coverage` | One row per file with metadata, document status/chunks and embedded chunks |
+| `ai_coverage_by_top` | Files, documents by state, chunks, OCR and pending bytes by first path component |
+| `ai_coverage_by_ext` | The same grouped by extension |
+| `ai_embedded_by_top` / `ai_embedded_by_ext` | Chunks and embedded chunks |
+| `ai_skipped_reasons` | Skipped, excluded and error reasons with counts |
+| `ai_hardlink_duplicates` | Inodes with multiple paths and their logical bytes |
+
+```bash
+docker exec -it tank-index-indexer-1 python3 - <<'PY'
+import sqlite3
+con = sqlite3.connect("file:/data/index.db?mode=ro", uri=True)
+for row in con.execute("SELECT * FROM ai_coverage_by_top ORDER BY files DESC LIMIT 10"):
+    print(row)
+print("--- skipped reasons")
+for row in con.execute("SELECT * FROM ai_skipped_reasons ORDER BY documents DESC"):
+    print(row)
+print("--- hardlink candidates")
+for row in con.execute("SELECT * FROM ai_hardlink_duplicates ORDER BY bytes DESC LIMIT 10"):
+    print(row)
+PY
+```
+
+These views make it easy to spot folders with lots of pending bytes, files
+that extracted to nothing, repeated hard-linked content, and the dominant skip
+reasons before changing chunk sizes, OCR or exclusion rules.
 
 ## Access
 
@@ -214,6 +260,7 @@ The MCP server exposes:
 | `tank_file_info` | Metadata plus extraction status for one path |
 | `tank_list` | List direct children of a directory |
 | `tank_status` | Extraction, chunk and embedding progress |
+| `tank_coverage` | Coverage and indexing-quality rows by folder or extension |
 
 Register it with OpenCode V2:
 
@@ -267,6 +314,7 @@ PY
 | `GET /metrics` | Prometheus metrics |
 | `GET /healthz` | Liveness, scan and worker state |
 | `GET /api/ai/status` | AI queue and chunk progress |
+| `GET /api/ai/coverage?group=top\|ext&limit=` | Coverage, quality and skip-reason rows for analysis |
 | `GET /api/ai/search?q=&mode=&limit=&path=&ext=` | Hybrid, text, semantic or metadata search |
 | `GET /api/ai/file?path=&start=&count=` | Extracted chunks or raw text fallback |
 | `GET /api/ai/file-info?path=` | Metadata and extraction status |
@@ -326,6 +374,7 @@ The NixOS options are in the example above. Compose also accepts:
 | `AI_EXCLUDE_PATHS` | — | Comma-separated relative path prefixes to exclude from content indexing |
 | `AI_EXTRACT_BATCH` / `AI_EMBED_BATCH` | `8` / `32` | Queue batch sizes |
 | `AI_EXTRACT_PAUSE` / `AI_EMBED_PAUSE` | `0` | Seconds between batches, to reduce load |
+| `AI_COVERAGE_CACHE_SECONDS` | `120` | Cache for the heavier coverage joins |
 | `INDEX_EXCLUDE` | — | Extra comma-separated names to skip |
 
 The module copies `services/templates/tank-index` into

@@ -183,6 +183,7 @@ def init_db() -> None:
           error TEXT,
           attempts INTEGER NOT NULL DEFAULT 0,
           next_attempt REAL,
+          queued_at REAL,
           extracted_at REAL
         );
         CREATE INDEX IF NOT EXISTS documents_status ON documents (status);
@@ -191,6 +192,7 @@ def init_db() -> None:
     )
     _ensure_column(con, "documents", "ext", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(con, "documents", "priority", "INTEGER NOT NULL DEFAULT 9")
+    _ensure_column(con, "documents", "queued_at", "REAL")
     con.execute(
         """CREATE INDEX IF NOT EXISTS documents_queue
              ON documents (status, priority, source_size)"""
@@ -870,6 +872,88 @@ def build_metrics() -> bytes:
                 ).fetchone()["count"]
                 _help(lines, "tank_index_ai_ocr_documents", "gauge", "Documents that used OCR.")
                 _metric(lines, "tank_index_ai_ocr_documents", ocr_docs)
+
+                coverage = ai_search.coverage(con, AI)
+                overall = coverage["overall"]
+                _help(lines, "tank_index_ai_files_missing_document", "gauge", "Regular files without an AI document row.")
+                _metric(lines, "tank_index_ai_files_missing_document", overall["missing_documents"])
+                _help(lines, "tank_index_ai_documents_ok_without_chunks", "gauge", "Successful extractions with no chunks.")
+                _metric(lines, "tank_index_ai_documents_ok_without_chunks", overall["ok_without_chunks"])
+                _help(lines, "tank_index_ai_documents_orphaned", "gauge", "Document rows whose file no longer exists.")
+                _metric(lines, "tank_index_ai_documents_orphaned", overall["orphaned_documents"])
+                _help(lines, "tank_index_ai_pending_bytes", "gauge", "Logical bytes waiting for extraction.")
+                _metric(lines, "tank_index_ai_pending_bytes", overall["pending_bytes"])
+                _help(lines, "tank_index_ai_pending_oldest_seconds", "gauge", "Age of the oldest queued document.")
+                _metric(lines, "tank_index_ai_pending_oldest_seconds", "%.3f" % overall["oldest_pending_seconds"])
+                _help(lines, "tank_index_ai_hardlink_groups", "gauge", "Hard-linked inode groups with multiple paths.")
+                _metric(lines, "tank_index_ai_hardlink_groups", overall["hardlink_groups"])
+                _help(lines, "tank_index_ai_hardlink_paths", "gauge", "Paths in hard-linked inode groups.")
+                _metric(lines, "tank_index_ai_hardlink_paths", overall["hardlink_paths"])
+                _help(lines, "tank_index_ai_hardlink_bytes", "gauge", "Logical bytes represented by hard-linked paths.")
+                _metric(lines, "tank_index_ai_hardlink_bytes", overall["hardlink_bytes"])
+                _help(lines, "tank_index_ai_empty_files", "gauge", "Regular zero-byte files.")
+                _metric(lines, "tank_index_ai_empty_files", overall["empty_files"])
+                _help(lines, "tank_index_ai_avg_chunks_per_document", "gauge", "Average chunks per extracted document.")
+                _metric(lines, "tank_index_ai_avg_chunks_per_document", "%.3f" % overall["avg_chunks_per_document"])
+                _help(lines, "tank_index_ai_avg_chars_per_chunk", "gauge", "Average characters per chunk.")
+                _metric(lines, "tank_index_ai_avg_chars_per_chunk", "%.3f" % overall["avg_chars_per_chunk"])
+                _help(lines, "tank_index_ai_ocr_ratio", "gauge", "Fraction of extracted documents that used OCR.")
+                _metric(lines, "tank_index_ai_ocr_ratio", "%.4f" % overall["ocr_ratio"])
+
+                counters = {
+                    row["key"]: row["value"]
+                    for row in con.execute(
+                        "SELECT key, value FROM meta WHERE key LIKE 'ai_%_total'"
+                    )
+                }
+                for name in (
+                    "ai_extracted_total", "ai_skipped_total",
+                    "ai_errors_total", "ai_embedded_total",
+                ):
+                    metric = "tank_index_" + name
+                    _help(lines, metric, "counter", "Cumulative AI work counter.")
+                    _metric(lines, metric, counters.get(name, 0))
+
+                _help(lines, "tank_index_ai_files_by_top", "gauge", "Files by first path component.")
+                _help(lines, "tank_index_ai_documents_by_top", "gauge", "Documents by top and state.")
+                _help(lines, "tank_index_ai_chunks_by_top", "gauge", "Chunks by top.")
+                _help(lines, "tank_index_ai_embedded_by_top", "gauge", "Embedded chunks by top.")
+                _help(lines, "tank_index_ai_pending_bytes_by_top", "gauge", "Pending bytes by top.")
+                for row in coverage["top"]:
+                    name = row["name"]
+                    _metric(lines, "tank_index_ai_files_by_top", row["files"], top=name)
+                    _metric(lines, "tank_index_ai_chunks_by_top", row["chunks"], top=name)
+                    _metric(lines, "tank_index_ai_embedded_by_top", row["embedded"], top=name)
+                    _metric(lines, "tank_index_ai_pending_bytes_by_top", row["pending_bytes"], top=name)
+                    for state in ("missing", "ok", "pending", "skipped", "error", "excluded"):
+                        _metric(
+                            lines, "tank_index_ai_documents_by_top",
+                            row[state], top=name, state=state,
+                        )
+
+                _help(lines, "tank_index_ai_files_by_ext", "gauge", "Files by extension.")
+                _help(lines, "tank_index_ai_documents_by_ext", "gauge", "Documents by extension and state.")
+                _help(lines, "tank_index_ai_chunks_by_ext", "gauge", "Chunks by extension.")
+                _help(lines, "tank_index_ai_embedded_by_ext", "gauge", "Embedded chunks by extension.")
+                _help(lines, "tank_index_ai_pending_bytes_by_ext", "gauge", "Pending bytes by extension.")
+                for row in coverage["ext"]:
+                    name = row["name"]
+                    _metric(lines, "tank_index_ai_files_by_ext", row["files"], ext=name)
+                    _metric(lines, "tank_index_ai_chunks_by_ext", row["chunks"], ext=name)
+                    _metric(lines, "tank_index_ai_embedded_by_ext", row["embedded"], ext=name)
+                    _metric(lines, "tank_index_ai_pending_bytes_by_ext", row["pending_bytes"], ext=name)
+                    for state in ("missing", "ok", "pending", "skipped", "error", "excluded"):
+                        _metric(
+                            lines, "tank_index_ai_documents_by_ext",
+                            row[state], ext=name, state=state,
+                        )
+
+                _help(lines, "tank_index_ai_skipped_reason", "gauge", "Skipped, excluded or failed documents by reason.")
+                for row in coverage["reasons"]:
+                    _metric(
+                        lines, "tank_index_ai_skipped_reason",
+                        row["documents"], reason=row["reason"],
+                    )
             except sqlite3.Error as exc:
                 LOG.debug("AI metrics unavailable: %s", exc)
     finally:
@@ -1002,6 +1086,42 @@ class Handler(BaseHTTPRequestHandler):
                     "database": DB_PATH,
                 },
             )
+            return
+
+        if path == "/api/ai/coverage":
+            if not AI.enabled:
+                self._json(503, {"error": "AI indexing is disabled"})
+                return
+            query = parse_qs(parsed.query)
+            group = query.get("group", [""])[0]
+            try:
+                limit = int(query.get("limit", ["50"])[0])
+            except ValueError:
+                limit = 50
+            limit = max(1, min(limit, 200))
+            try:
+                con = self._connect()
+                try:
+                    result = ai_search.coverage(con, AI)
+                finally:
+                    con.close()
+            except sqlite3.Error as exc:
+                self._json(503, {"error": str(exc)})
+                return
+            if group in ("top", "ext"):
+                payload = {
+                    "group": group,
+                    "overall": result["overall"],
+                    "rows": result[group][:limit],
+                }
+            else:
+                payload = {
+                    "overall": result["overall"],
+                    "top": result["top"][:limit],
+                    "ext": result["ext"][:limit],
+                    "reasons": result["reasons"],
+                }
+            self._json(200, payload)
             return
 
         if path == "/api/ai/status":

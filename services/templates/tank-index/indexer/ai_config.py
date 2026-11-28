@@ -75,6 +75,7 @@ class AISettings:
     fts_candidates: int
     vec_candidates: int
     rrf_k: int
+    coverage_cache_seconds: int
 
 
 def from_env() -> AISettings:
@@ -132,4 +133,5 @@ def from_env() -> AISettings:
         fts_candidates=_int("AI_FTS_CANDIDATES", 100),
         vec_candidates=_int("AI_VEC_CANDIDATES", 100),
         rrf_k=_int("AI_RRF_K", 60),
+        coverage_cache_seconds=_int("AI_COVERAGE_CACHE_SECONDS", 60),
     )

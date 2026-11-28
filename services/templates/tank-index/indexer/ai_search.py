@@ -28,6 +28,8 @@ LOG = logging.getLogger("tank-index.ai")
 VEC_AVAILABLE = False
 _MODEL = None
 _MODEL_LOCK = threading.Lock()
+_COVERAGE_LOCK = threading.Lock()
+_COVERAGE_CACHE = (0.0, None)
 
 
 def load_vec(con: sqlite3.Connection) -> bool:
@@ -123,6 +125,94 @@ def init_schema(con: sqlite3.Connection, cfg: AISettings) -> None:
           text,
           tokenize = 'unicode61 remove_diacritics 2'
         )
+        """
+    )
+    for view in (
+        "ai_coverage_by_top", "ai_coverage_by_ext", "ai_embedded_by_top",
+        "ai_embedded_by_ext", "ai_skipped_reasons", "ai_hardlink_duplicates",
+    ):
+        con.execute("DROP VIEW IF EXISTS %s" % view)
+    con.execute(
+        """
+        CREATE VIEW ai_coverage_by_top AS
+        SELECT f.top AS name,
+               COUNT(*) AS files,
+               SUM(d.path IS NULL) AS missing,
+               SUM(d.status = 'ok') AS ok,
+               SUM(d.status = 'pending') AS pending,
+               SUM(d.status = 'skipped') AS skipped,
+               SUM(d.status = 'error') AS error,
+               SUM(d.status = 'excluded') AS excluded,
+               COALESCE(SUM(d.chunks), 0) AS chunks,
+               COALESCE(SUM(d.ocr), 0) AS ocr,
+               COALESCE(SUM(f.size), 0) AS bytes,
+               COALESCE(SUM(CASE WHEN d.status = 'pending' THEN f.size ELSE 0 END), 0) AS pending_bytes
+          FROM files f
+          LEFT JOIN documents d ON d.path = f.path
+         WHERE f.is_dir = 0 AND f.is_symlink = 0
+         GROUP BY f.top
+        """
+    )
+    con.execute(
+        """
+        CREATE VIEW ai_coverage_by_ext AS
+        SELECT f.ext AS name,
+               COUNT(*) AS files,
+               SUM(d.path IS NULL) AS missing,
+               SUM(d.status = 'ok') AS ok,
+               SUM(d.status = 'pending') AS pending,
+               SUM(d.status = 'skipped') AS skipped,
+               SUM(d.status = 'error') AS error,
+               SUM(d.status = 'excluded') AS excluded,
+               COALESCE(SUM(d.chunks), 0) AS chunks,
+               COALESCE(SUM(d.ocr), 0) AS ocr,
+               COALESCE(SUM(f.size), 0) AS bytes,
+               COALESCE(SUM(CASE WHEN d.status = 'pending' THEN f.size ELSE 0 END), 0) AS pending_bytes
+          FROM files f
+          LEFT JOIN documents d ON d.path = f.path
+         WHERE f.is_dir = 0 AND f.is_symlink = 0
+         GROUP BY f.ext
+        """
+    )
+    con.execute(
+        """
+        CREATE VIEW ai_embedded_by_top AS
+        SELECT f.top AS name,
+               COUNT(c.id) AS chunks,
+               COALESCE(SUM(c.embedded), 0) AS embedded
+          FROM chunks c
+          JOIN files f ON f.path = c.path
+         GROUP BY f.top
+        """
+    )
+    con.execute(
+        """
+        CREATE VIEW ai_embedded_by_ext AS
+        SELECT f.ext AS name,
+               COUNT(c.id) AS chunks,
+               COALESCE(SUM(c.embedded), 0) AS embedded
+          FROM chunks c
+          JOIN files f ON f.path = c.path
+         GROUP BY f.ext
+        """
+    )
+    con.execute(
+        """
+        CREATE VIEW ai_skipped_reasons AS
+        SELECT COALESCE(error, '(none)') AS reason, COUNT(*) AS documents
+          FROM documents
+         WHERE status IN ('skipped', 'error', 'excluded')
+         GROUP BY reason
+        """
+    )
+    con.execute(
+        """
+        CREATE VIEW ai_hardlink_duplicates AS
+        SELECT dev, inode, COUNT(*) AS paths, SUM(size) AS bytes
+          FROM files
+         WHERE is_dir = 0 AND is_symlink = 0 AND nlink > 1
+         GROUP BY dev, inode
+        HAVING COUNT(*) > 1
         """
     )
     con.commit()
@@ -239,6 +329,16 @@ def _now() -> float:
     return time.time()
 
 
+def _bump(con: sqlite3.Connection, key: str, delta: int = 1) -> None:
+    if not delta:
+        return
+    con.execute(
+        """INSERT INTO meta (key, value) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = value + excluded.value""",
+        (key, int(delta)),
+    )
+
+
 def store_document(
     con: sqlite3.Connection,
     path: str,
@@ -284,8 +384,9 @@ def store_document(
         """
         INSERT INTO documents
           (path, source_size, source_mtime, status, ext, priority, extractor,
-           chars, chunks, ocr, error, attempts, next_attempt, extracted_at)
-        VALUES (?, ?, ?, 'ok', ?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?)
+           chars, chunks, ocr, error, attempts, next_attempt, queued_at,
+           extracted_at)
+        VALUES (?, ?, ?, 'ok', ?, ?, ?, ?, ?, ?, NULL, 0, NULL, NULL, ?)
         ON CONFLICT(path) DO UPDATE SET
           source_size = excluded.source_size,
           source_mtime = excluded.source_mtime,
@@ -299,6 +400,7 @@ def store_document(
           error = NULL,
           attempts = 0,
           next_attempt = NULL,
+          queued_at = NULL,
           extracted_at = excluded.extracted_at
         """,
         (
@@ -307,6 +409,7 @@ def store_document(
             _now(),
         ),
     )
+    _bump(con, "ai_extracted_total")
     con.commit()
     return len(pieces)
 
@@ -324,8 +427,9 @@ def mark_skipped(
         """
         INSERT INTO documents
           (path, source_size, source_mtime, status, ext, priority, extractor,
-           chars, chunks, ocr, error, attempts, next_attempt, extracted_at)
-        VALUES (?, ?, ?, 'skipped', ?, ?, NULL, 0, 0, 0, ?, 0, NULL, ?)
+           chars, chunks, ocr, error, attempts, next_attempt, queued_at,
+           extracted_at)
+        VALUES (?, ?, ?, 'skipped', ?, ?, NULL, 0, 0, 0, ?, 0, NULL, NULL, ?)
         ON CONFLICT(path) DO UPDATE SET
           source_size = excluded.source_size,
           source_mtime = excluded.source_mtime,
@@ -339,10 +443,12 @@ def mark_skipped(
           error = excluded.error,
           attempts = 0,
           next_attempt = NULL,
+          queued_at = NULL,
           extracted_at = excluded.extracted_at
         """,
         (path, size, mtime, ext, priority, reason[:1000], _now()),
     )
+    _bump(con, "ai_skipped_total")
     old_ids = [
         row[0]
         for row in con.execute("SELECT id FROM chunks WHERE path = ?", (path,))
@@ -381,8 +487,9 @@ def mark_error(
         """
         INSERT INTO documents
           (path, source_size, source_mtime, status, ext, priority, extractor,
-           chars, chunks, ocr, error, attempts, next_attempt, extracted_at)
-        VALUES (?, ?, ?, 'error', ?, ?, NULL, 0, 0, 0, ?, ?, ?, ?)
+           chars, chunks, ocr, error, attempts, next_attempt, queued_at,
+           extracted_at)
+        VALUES (?, ?, ?, 'error', ?, ?, NULL, 0, 0, 0, ?, ?, ?, NULL, ?)
         ON CONFLICT(path) DO UPDATE SET
           source_size = excluded.source_size,
           source_mtime = excluded.source_mtime,
@@ -392,6 +499,7 @@ def mark_error(
           error = excluded.error,
           attempts = excluded.attempts,
           next_attempt = excluded.next_attempt,
+          queued_at = NULL,
           extracted_at = excluded.extracted_at
         """,
         (
@@ -399,6 +507,7 @@ def mark_error(
             _now() + backoff, _now(),
         ),
     )
+    _bump(con, "ai_errors_total")
     con.commit()
 
 
@@ -409,22 +518,24 @@ def rebuild_queue(con: sqlite3.Connection, cfg: AISettings) -> int:
     sorting 1.3M files on every extraction batch.
     """
     before = con.total_changes
+    now = _now()
     exclude = _exclude_condition("f.path", cfg)
     con.execute(
         """
         INSERT INTO documents
           (path, source_size, source_mtime, status, ext, priority,
            extractor, chars, chunks, ocr, error, attempts, next_attempt,
-           extracted_at)
+           queued_at, extracted_at)
         SELECT f.path, f.size, f.mtime, 'pending', f.ext, %s,
-               NULL, 0, 0, 0, NULL, 0, NULL, NULL
+               NULL, 0, 0, 0, NULL, 0, NULL, ?, NULL
           FROM files f
           LEFT JOIN documents d ON d.path = f.path
          WHERE f.is_dir = 0 AND f.is_symlink = 0
            AND %s
            AND (d.path IS NULL
                 OR d.source_mtime != f.mtime
-                OR d.source_size != f.size)
+                OR d.source_size != f.size
+                OR d.status = 'excluded')
         ON CONFLICT(path) DO UPDATE SET
           source_size = excluded.source_size,
           source_mtime = excluded.source_mtime,
@@ -438,31 +549,74 @@ def rebuild_queue(con: sqlite3.Connection, cfg: AISettings) -> int:
           error = NULL,
           attempts = 0,
           next_attempt = NULL,
+          queued_at = excluded.queued_at,
           extracted_at = NULL
         """ % (_priority_case("f.ext"), exclude),
+        (now,),
     )
-    # Empty files have no content to extract.  Mark them once instead of
-    # feeding millions of zero-byte cache/lock files through the worker.
-    exclude_docs = _exclude_condition("path", cfg)
-    if exclude_docs != "1":
+    if exclude != "1":
+        con.execute(
+            """
+            INSERT INTO documents
+              (path, source_size, source_mtime, status, ext, priority,
+               extractor, chars, chunks, ocr, error, attempts, next_attempt,
+               queued_at, extracted_at)
+            SELECT f.path, f.size, f.mtime, 'excluded', f.ext, %s,
+                   NULL, 0, 0, 0, 'excluded by policy', 0, NULL, NULL, NULL
+              FROM files f
+              LEFT JOIN documents d ON d.path = f.path
+             WHERE f.is_dir = 0 AND f.is_symlink = 0
+               AND NOT (%s)
+               AND (d.path IS NULL
+                    OR d.source_mtime != f.mtime
+                    OR d.source_size != f.size
+                    OR d.status != 'excluded')
+            ON CONFLICT(path) DO UPDATE SET
+              source_size = excluded.source_size,
+              source_mtime = excluded.source_mtime,
+              status = 'excluded',
+              ext = excluded.ext,
+              priority = excluded.priority,
+              extractor = NULL,
+              chars = 0,
+              chunks = 0,
+              ocr = 0,
+              error = 'excluded by policy',
+              attempts = 0,
+              next_attempt = NULL,
+              queued_at = NULL,
+              extracted_at = NULL
+            """ % (_priority_case("f.ext"), exclude)
+        )
         con.execute(
             """DELETE FROM chunks_fts WHERE rowid IN
-                 (SELECT id FROM chunks WHERE NOT (%s))""" % exclude_docs
+                 (SELECT c.id FROM chunks c
+                    JOIN documents d ON d.path = c.path
+                   WHERE d.status = 'excluded')"""
         )
         if VEC_AVAILABLE:
             try:
                 con.execute(
                     """DELETE FROM chunk_vectors WHERE rowid IN
-                         (SELECT id FROM chunks WHERE NOT (%s))""" % exclude_docs
+                         (SELECT c.id FROM chunks c
+                            JOIN documents d ON d.path = c.path
+                           WHERE d.status = 'excluded')"""
                 )
             except sqlite3.Error:
                 pass
-        con.execute("DELETE FROM chunks WHERE NOT (%s)" % exclude_docs)
-        con.execute("DELETE FROM documents WHERE NOT (%s)" % exclude_docs)
+        con.execute(
+            """DELETE FROM chunks WHERE path IN
+                 (SELECT path FROM documents WHERE status = 'excluded')"""
+        )
 
+    # Empty files have no content to extract.  Mark them once instead of
+    # feeding millions of zero-byte cache/lock files through the worker.
     pending_empty = (
         "SELECT path FROM documents WHERE source_size = 0 AND status = 'pending'"
     )
+    empty_count = con.execute(
+        "SELECT COUNT(*) FROM documents WHERE source_size = 0 AND status = 'pending'"
+    ).fetchone()[0]
     con.execute(
         """DELETE FROM chunks_fts WHERE rowid IN
              (SELECT id FROM chunks WHERE path IN (%s))""" % pending_empty
@@ -481,9 +635,16 @@ def rebuild_queue(con: sqlite3.Connection, cfg: AISettings) -> int:
     con.execute(
         """UPDATE documents
               SET status = 'skipped', error = 'empty file', chars = 0,
-                  chunks = 0, ocr = 0, extracted_at = ?
+                  chunks = 0, ocr = 0, queued_at = NULL, extracted_at = ?
             WHERE source_size = 0 AND status = 'pending'""",
-        (_now(),),
+        (now,),
+    )
+    if empty_count:
+        _bump(con, "ai_skipped_total", empty_count)
+    con.execute(
+        """UPDATE documents SET queued_at = ?
+            WHERE status = 'pending' AND queued_at IS NULL""",
+        (now,),
     )
     con.commit()
     return con.total_changes - before
@@ -589,6 +750,7 @@ def embed_pending(con: sqlite3.Connection, cfg: AISettings, limit: int) -> int:
         except sqlite3.Error as exc:
             LOG.warning("cannot store vector for chunk %s: %s", row["id"], exc)
             break
+    _bump(con, "ai_embedded_total", done)
     con.commit()
     return done
 
@@ -618,10 +780,12 @@ def _purge_paths(con: sqlite3.Connection, paths: list[str]) -> None:
     con.execute(
         """UPDATE documents
               SET status = 'skipped', error = 'sensitive content',
-                  chars = 0, chunks = 0, ocr = 0, extracted_at = ?
+                  chars = 0, chunks = 0, ocr = 0, queued_at = NULL,
+                  extracted_at = ?
             WHERE path IN (%s)""" % marks,
         [_now()] + paths,
     )
+    _bump(con, "ai_skipped_total", len(paths))
     con.commit()
 
 
@@ -1032,6 +1196,153 @@ def status(con: sqlite3.Connection, cfg: AISettings):
         "ocr": cfg.ocr,
         "vector_store": VEC_AVAILABLE,
     }
+
+
+def coverage(con: sqlite3.Connection, cfg: AISettings, top_limit: int = 40, ext_limit: int = 40):
+    """Coverage and quality aggregates used by Prometheus and the API."""
+    global _COVERAGE_CACHE
+    now = _now()
+    with _COVERAGE_LOCK:
+        cached_at, cached = _COVERAGE_CACHE
+        if cached is not None and now - cached_at < cfg.coverage_cache_seconds:
+            return cached
+
+    def scalar(sql, params=()):
+        row = con.execute(sql, params).fetchone()
+        return row[0] if row and row[0] is not None else 0
+
+    documents = {
+        row["status"]: row["count"]
+        for row in con.execute(
+            "SELECT status, COUNT(*) AS count FROM documents GROUP BY status"
+        )
+    }
+    files = scalar(
+        "SELECT COUNT(*) FROM files WHERE is_dir = 0 AND is_symlink = 0"
+    )
+    missing = scalar(
+        """SELECT COUNT(*) FROM files f
+             LEFT JOIN documents d ON d.path = f.path
+            WHERE f.is_dir = 0 AND f.is_symlink = 0 AND d.path IS NULL"""
+    )
+    chunks = scalar("SELECT COUNT(*) FROM chunks")
+    embedded = scalar("SELECT COUNT(*) FROM chunks WHERE embedded = 1")
+    ok = documents.get("ok", 0)
+    ok_without_chunks = scalar(
+        "SELECT COUNT(*) FROM documents WHERE status = 'ok' AND chunks = 0"
+    )
+    orphaned = scalar(
+        """SELECT COUNT(*) FROM documents d
+             LEFT JOIN files f ON f.path = d.path
+            WHERE f.path IS NULL"""
+    )
+    pending_bytes = scalar(
+        "SELECT COALESCE(SUM(source_size), 0) FROM documents WHERE status = 'pending'"
+    )
+    oldest = scalar(
+        "SELECT MIN(queued_at) FROM documents WHERE status = 'pending'"
+    )
+    oldest_age = max(0.0, now - oldest) if oldest else 0.0
+    hardlinks = con.execute(
+        """SELECT COUNT(*) AS groups, COALESCE(SUM(paths), 0) AS paths,
+                  COALESCE(SUM(bytes), 0) AS bytes
+             FROM ai_hardlink_duplicates"""
+    ).fetchone()
+    empty_files = scalar(
+        "SELECT COUNT(*) FROM files WHERE is_dir = 0 AND is_symlink = 0 AND size = 0"
+    )
+    avg_chars = scalar("SELECT COALESCE(AVG(chars), 0) FROM chunks")
+    ocr_docs = scalar("SELECT COUNT(*) FROM documents WHERE status = 'ok' AND ocr = 1")
+
+    def merge(rows, limit):
+        rows = sorted(
+            (dict(row) for row in rows),
+            key=lambda row: row["files"],
+            reverse=True,
+        )
+        if len(rows) <= limit:
+            return rows
+        kept = rows[:limit]
+        rest = rows[limit:]
+        other = {"name": "other"}
+        for key in (
+            "files", "missing", "ok", "pending", "skipped", "error",
+            "excluded", "chunks", "embedded", "ocr", "bytes",
+            "pending_bytes",
+        ):
+            other[key] = sum(row.get(key, 0) or 0 for row in rest)
+        kept.append(other)
+        return kept
+
+    top_rows = con.execute("SELECT * FROM ai_coverage_by_top").fetchall()
+    ext_rows = con.execute("SELECT * FROM ai_coverage_by_ext").fetchall()
+    embedded_by_top = {
+        row["name"]: row
+        for row in con.execute("SELECT * FROM ai_embedded_by_top")
+    }
+    embedded_by_ext = {
+        row["name"]: row
+        for row in con.execute("SELECT * FROM ai_embedded_by_ext")
+    }
+    top = []
+    for row in top_rows:
+        item = dict(row)
+        item.setdefault("embedded", 0)
+        if item["name"] == ".":
+            item["name"] = "(root)"
+        actual = embedded_by_top.get(item["name"])
+        if actual is None:
+            actual = embedded_by_top.get(row["name"])
+        if actual is not None:
+            item["chunks"] = actual["chunks"]
+            item["embedded"] = actual["embedded"]
+        top.append(item)
+    ext = []
+    for row in ext_rows:
+        item = dict(row)
+        item.setdefault("embedded", 0)
+        item["name"] = item["name"] or "none"
+        actual = embedded_by_ext.get(row["name"])
+        if actual is not None:
+            item["chunks"] = actual["chunks"]
+            item["embedded"] = actual["embedded"]
+        ext.append(item)
+
+    reasons = [
+        dict(row)
+        for row in con.execute(
+            """SELECT reason, documents FROM ai_skipped_reasons
+                ORDER BY documents DESC LIMIT 12"""
+        )
+    ]
+
+    result = {
+        "overall": {
+            "files": files,
+            "missing_documents": missing,
+            "documents": documents,
+            "chunks": chunks,
+            "embedded": embedded,
+            "ok_without_chunks": ok_without_chunks,
+            "orphaned_documents": orphaned,
+            "pending_bytes": pending_bytes,
+            "oldest_pending_seconds": oldest_age,
+            "hardlink_groups": hardlinks["groups"],
+            "hardlink_paths": hardlinks["paths"],
+            "hardlink_bytes": hardlinks["bytes"],
+            "empty_files": empty_files,
+            "avg_chunks_per_document": (chunks / ok) if ok else 0.0,
+            "avg_chars_per_chunk": avg_chars,
+            "ocr_ratio": (ocr_docs / ok) if ok else 0.0,
+        },
+        "top": merge(top, top_limit),
+        "ext": merge(ext, ext_limit),
+        "reasons": reasons,
+        "cached_at": now,
+    }
+    with _COVERAGE_LOCK:
+        _COVERAGE_CACHE = (now, result)
+    return result
 
 
 def file_info(con: sqlite3.Connection, path: str, root_label: str):
