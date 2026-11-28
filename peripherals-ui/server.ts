@@ -58,10 +58,19 @@ const server = Bun.serve({
     }
 
     let file = Bun.file(new URL(relative, root));
+    let isIndex = relative === "index.html";
     if (!(await file.exists())) {
       file = Bun.file(index);
+      isIndex = true;
     }
-    return new Response(file);
+    // Hashed assets are immutable; the app shell must be revalidated so a new
+    // deployment cannot leave an old bundle in the browser cache.
+    const headers: Record<string, string> = isIndex
+      ? { "Cache-Control": "no-cache" }
+      : relative.startsWith("assets/")
+        ? { "Cache-Control": "public, max-age=31536000, immutable" }
+        : {};
+    return new Response(file, { headers });
   },
 });
 
