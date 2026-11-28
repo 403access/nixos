@@ -65,10 +65,16 @@ final class AppState: ObservableObject {
 
         #if DEBUG
         // Allows running the app against a local fixture server during development.
+        // The override is persisted so a device build stays configured after the
+        // launch environment is gone.
         let environment = ProcessInfo.processInfo.environment
         if let overrideURL = environment["NIXOS_CONTROL_SERVER"], !overrideURL.isEmpty {
             initialURL = overrideURL
             initialToken = environment["NIXOS_CONTROL_TOKEN"] ?? ""
+            UserDefaults.standard.set(initialURL, forKey: Keys.serverURL)
+            if !initialToken.isEmpty {
+                KeychainStore.save(initialToken, account: Keys.tokenAccount)
+            }
         }
         #endif
 
