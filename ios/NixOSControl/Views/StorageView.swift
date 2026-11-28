@@ -6,7 +6,7 @@ struct StorageView: View {
     @State private var browsing: FilesystemInfo?
 
     var body: some View {
-        NavigationStack {
+        Group {
             ScrollView {
                 VStack(spacing: 16) {
                     if let error = app.lastError {

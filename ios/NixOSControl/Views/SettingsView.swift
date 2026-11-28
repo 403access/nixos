@@ -10,7 +10,7 @@ struct SettingsView: View {
     @State private var showDisconnectConfirm = false
 
     var body: some View {
-        NavigationStack {
+        Group {
             Form {
                 Section("Connection") {
                     TextField("Server URL", text: $url)

@@ -5,36 +5,13 @@ enum AppTab: Hashable {
     case sessions
     case services
     case sandboxes
-    case storage
-    case system
-    case settings
+    case more
 }
 
 struct RootView: View {
     @EnvironmentObject private var app: AppState
-    @State private var selection: AppTab = {
-        #if DEBUG
-        if let tab = ProcessInfo.processInfo.environment["NIXOS_CONTROL_TAB"] {
-            switch tab {
-            case "sessions":
-                return .sessions
-            case "services":
-                return .services
-            case "sandboxes":
-                return .sandboxes
-            case "storage":
-                return .storage
-            case "system":
-                return .system
-            case "settings":
-                return .settings
-            default:
-                break
-            }
-        }
-        #endif
-        return .dashboard
-    }()
+    @State private var selection = LaunchConfiguration.tab
+    @State private var morePath = LaunchConfiguration.morePath
 
     var body: some View {
         Group {
@@ -56,17 +33,9 @@ struct RootView: View {
                         .tabItem { Label("Sandboxes", systemImage: "shippingbox") }
                         .tag(AppTab.sandboxes)
 
-                    StorageView()
-                        .tabItem { Label("Storage", systemImage: "internaldrive") }
-                        .tag(AppTab.storage)
-
-                    SystemView()
-                        .tabItem { Label("System", systemImage: "server.rack") }
-                        .tag(AppTab.system)
-
-                    SettingsView()
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
-                        .tag(AppTab.settings)
+                    MoreView(path: $morePath)
+                        .tabItem { Label("More", systemImage: "ellipsis") }
+                        .tag(AppTab.more)
                 }
                 .task {
                     if app.status == nil {
@@ -78,4 +47,41 @@ struct RootView: View {
             }
         }
     }
+}
+
+/// Simulator launch configuration used by `vm/vm.sh ios`.
+private enum LaunchConfiguration {
+    static let tab: AppTab = {
+        #if DEBUG
+        switch ProcessInfo.processInfo.environment["NIXOS_CONTROL_TAB"] {
+        case "sessions":
+            return .sessions
+        case "services":
+            return .services
+        case "sandboxes":
+            return .sandboxes
+        case "more", "storage", "system", "settings":
+            return .more
+        default:
+            break
+        }
+        #endif
+        return .dashboard
+    }()
+
+    static let morePath: [MoreDestination] = {
+        #if DEBUG
+        switch ProcessInfo.processInfo.environment["NIXOS_CONTROL_TAB"] {
+        case "storage":
+            return [.storage]
+        case "system":
+            return [.system]
+        case "settings":
+            return [.settings]
+        default:
+            break
+        }
+        #endif
+        return []
+    }()
 }

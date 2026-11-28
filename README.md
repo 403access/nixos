@@ -788,7 +788,7 @@ In `DEBUG` builds, these environment variables can point the app at a local fixt
 
 - `NIXOS_CONTROL_SERVER`
 - `NIXOS_CONTROL_TOKEN`
-- `NIXOS_CONTROL_TAB` (`dashboard`, `sessions`, `services`, `storage`, `system`, `settings`)
+- `NIXOS_CONTROL_TAB` (`dashboard`, `sessions`, `services`, `sandboxes`, `more`, `storage`, `system`, `settings`)
 
 They are ignored in release builds.
 

@@ -114,7 +114,7 @@ open a unit to start, stop, restart or enable it and read its journal.
 
 ## Storage
 
-The **Storage** tab lists ZFS pools, datasets and mounted filesystems. Tap a
+**More → Storage** lists ZFS pools, datasets and mounted filesystems. Tap a
 filesystem to browse it read-only: navigate with breadcrumbs, search the current
 folder and below, sort by name, size, modified time or type, filter files or
 folders, and show hidden entries. Pools open their `zpool status` output.
@@ -167,7 +167,7 @@ fixture server:
 
 - `NIXOS_CONTROL_SERVER`
 - `NIXOS_CONTROL_TOKEN`
-- `NIXOS_CONTROL_TAB` (`dashboard`, `sessions`, `services`, `storage`, `system`, `settings`)
+- `NIXOS_CONTROL_TAB` (`dashboard`, `sessions`, `services`, `sandboxes`, `more`, `storage`, `system`, `settings`)
 
 They are ignored in release builds.
 

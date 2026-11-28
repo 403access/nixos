@@ -49,22 +49,11 @@ enum Theme {
         endRadius: 540
     )
 
-    /// Applies the dark appearance to UIKit-backed pieces such as navigation
-    /// bars and the tab bar. SwiftUI is additionally forced to dark mode at
-    /// the app root.
+    /// Applies the dark appearance to the UIKit-backed tab bar. Navigation bars
+    /// are left to the system: overriding `UINavigationBarAppearance` on iOS 26
+    /// hides the large title and leaves a blank band at the top of scrolling
+    /// screens. SwiftUI is additionally forced to dark mode at the app root.
     static func configureAppearance() {
-        let navigationBar = UINavigationBarAppearance()
-        navigationBar.configureWithOpaqueBackground()
-        navigationBar.backgroundColor = UIColor(background)
-        navigationBar.shadowColor = UIColor.white.withAlphaComponent(0.07)
-        navigationBar.titleTextAttributes = [.foregroundColor: UIColor(textPrimary)]
-        navigationBar.largeTitleTextAttributes = [.foregroundColor: UIColor(textPrimary)]
-
-        UINavigationBar.appearance().standardAppearance = navigationBar
-        UINavigationBar.appearance().compactAppearance = navigationBar
-        UINavigationBar.appearance().scrollEdgeAppearance = navigationBar
-        UINavigationBar.appearance().tintColor = UIColor(accent)
-
         let tabBar = UITabBarAppearance()
         tabBar.configureWithOpaqueBackground()
         tabBar.backgroundColor = UIColor(surface)
