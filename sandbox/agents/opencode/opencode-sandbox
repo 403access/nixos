@@ -1,0 +1,26 @@
+#!/bin/sh
+# Run OpenCode as the unprivileged agent user after seeding its config.
+set -eu
+
+uid=$(sed -n 1p /etc/opencode-agent-ids)
+gid=$(sed -n 2p /etc/opencode-agent-ids)
+
+export HOME=/home/agent
+export SHELL=/bin/bash
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+
+mkdir -p "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_CACHE_HOME/opencode"
+if [ ! -f "$XDG_CONFIG_HOME/opencode/opencode.jsonc" ]; then
+  cp /etc/opencode-sandbox/opencode.jsonc "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
+fi
+if [ ! -f "$XDG_CONFIG_HOME/opencode/AGENTS.md" ]; then
+  cp /etc/opencode-sandbox/AGENTS.md "$XDG_CONFIG_HOME/opencode/AGENTS.md"
+fi
+
+# The shares are normally owned by the same UID already; this keeps the image
+# usable when the entries were created by root.
+chown "$uid:$gid" "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_CACHE_HOME/opencode" 2>/dev/null || true
+
+exec setpriv --reuid="$uid" --regid="$gid" --init-groups /usr/local/bin/opencode "$@"

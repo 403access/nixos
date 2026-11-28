@@ -160,6 +160,24 @@ project directory outside that root, or to use arbitrary host shares.
 `start` replays the command that was saved with the sandbox. `stop` keeps the
 VM and workspace for later; `remove` deletes the VM but keeps the workspace.
 
+## OpenCode and Mailr
+
+The repository includes an OpenCode project profile that clones the
+[Mailr](https://github.com/403access/mailr) SwiftUI app and starts OpenCode in
+a sandbox:
+
+```bash
+sudo ./sandbox/agents/opencode/run.sh
+```
+
+The OpenCode config, authentication, sessions and database live below
+`/var/lib/agent-shares/opencode-mailr`, so they survive VM recreation. The
+sandbox can edit and review Swift and run the Node documentation site, but
+Apple builds (`Xcode`, the iOS Simulator, `Network.framework`) still happen on
+the Mac. See the
+[profile README](https://github.com/403access/nixos/blob/main/sandbox/agents/opencode/README.md)
+for options and security notes.
+
 ## Verify
 
 ```bash

@@ -1,0 +1,11 @@
+{
+  // Global config for the mailr OpenCode sandbox.  The launcher mounts this
+  // directory at /share-opencode-config and points XDG_CONFIG_HOME at it.
+  "$schema": "https://opencode.ai/config.json",
+  "update": "disable",
+  "instructions": ["/share-opencode-config/opencode/AGENTS.md"],
+  "permissions": [
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*", "effect": "allow" }
+  ]
+}

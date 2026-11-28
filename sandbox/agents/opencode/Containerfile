@@ -1,0 +1,58 @@
+# OpenCode agent image for the agent-vm sandbox.
+#
+# Build it through run.sh or build-image.sh so the agent UID/GID match the
+# desktop user.  OpenCode runs as that unprivileged user inside the guest, so
+# files it creates in /workspace and in the shared OpenCode directories keep
+# the host user's ownership.
+FROM docker.io/library/debian:bookworm-slim
+
+ARG OPENCODE_VERSION=2.4.2
+ARG AGENT_UID=1000
+ARG AGENT_GID=100
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TERM=xterm-256color
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      git \
+      jq \
+      less \
+      make \
+      nodejs \
+      npm \
+      openssh-client \
+      procps \
+      python3 \
+      ripgrep \
+      sqlite3 \
+      tzdata \
+      util-linux \
+ && rm -rf /var/lib/apt/lists/*
+
+# Install the pinned OpenCode CLI outside root's home so the agent user can
+# execute it.  The installer selects the native linux-x64/arm64 binary.
+RUN mkdir -p /opt/opencode \
+ && HOME=/opt/opencode curl -fsSL https://opencode.ai/v2/install \
+      | HOME=/opt/opencode bash -s -- --version "${OPENCODE_VERSION}" --no-modify-path \
+ && ln -s /opt/opencode/.opencode/bin/opencode /usr/local/bin/opencode \
+ && /usr/local/bin/opencode --version
+
+RUN if ! getent group "${AGENT_GID}" >/dev/null; then \
+      groupadd -g "${AGENT_GID}" agent; \
+    fi \
+ && useradd -m -u "${AGENT_UID}" -g "${AGENT_GID}" -s /bin/bash agent \
+ && printf '%s\n%s\n' "${AGENT_UID}" "${AGENT_GID}" > /etc/opencode-agent-ids \
+ && su -s /bin/sh agent -c \
+      'git config --global init.defaultBranch main && git config --global pull.ff only && git config --global core.pager cat'
+
+COPY opencode-sandbox /usr/local/bin/opencode-sandbox
+COPY opencode.jsonc AGENTS.md /etc/opencode-sandbox/
+RUN chmod 0755 /usr/local/bin/opencode-sandbox
+
+WORKDIR /workspace
+ENTRYPOINT ["/usr/local/bin/opencode-sandbox"]

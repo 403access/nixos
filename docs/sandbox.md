@@ -141,6 +141,30 @@ mount an arbitrary project directory or share.
 VM definition, workspace and command; `remove` deletes the VM definition but
 leaves the workspace files.
 
+## OpenCode + Mailr profile
+
+The repository ships a project profile for running OpenCode against the Mailr
+SwiftUI codebase:
+
+```bash
+sudo ./sandbox/agents/opencode/run.sh
+```
+
+It builds `localhost/nixos-opencode:uid-<uid>-gid-<gid>` with OpenCode, git and
+Node tooling; clones `https://github.com/403access/mailr.git` into
+`/var/lib/agent-workspaces/mailr`; and mounts persistent OpenCode config/data
+from `/var/lib/agent-shares/opencode-mailr`. OpenCode runs as the desktop
+user's numeric UID, so repository and share ownership stay normal.
+
+Use `--pull` to fast-forward the clone, `--rebuild` after changing the image,
+and `--recreate` after changing the OpenCode arguments or image. OpenCode's
+config, auth and sessions are kept across recreation.
+
+Mailr targets Apple platforms. The sandbox can edit and review Swift and run
+the Node documentation site, but not Xcode, the iOS Simulator or
+`Network.framework` builds. Push from the host or add credentials deliberately.
+See [`sandbox/agents/opencode/README.md`](../sandbox/agents/opencode/README.md).
+
 ## Verify
 
 ```bash

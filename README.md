@@ -366,6 +366,7 @@ nixos-control-web.nix      Systemd web dashboard on port 3050
 desktop/                   Desktop profile selector, Catppuccin themes, wallpaper
 sandbox/                   Agent sandbox: KVM microVMs and per-sandbox networks
 sandbox/agent-base/        Docker-capable agent image (Containerfile)
+sandbox/agents/opencode/   OpenCode + git + Mailr project profile
 services/                  Isolated Docker project services (project-up/down)
 SECURITY.md                Known exposures and accepted risks
 docs/sandbox.md            Sandbox operator guide: network model, verify, limits

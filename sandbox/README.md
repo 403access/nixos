@@ -163,6 +163,29 @@ sudo agent-vm --image localhost/nixos-agent:latest --docker \
 Container port publishing (`docker run -p`) is not available; publish the
 guest port instead with `agent-vm --port`.
 
+## OpenCode + Mailr profile
+
+`sandbox/agents/opencode/` is a ready-to-run project profile: it builds an
+OpenCode image with git and Node tooling, clones
+[`403access/mailr`](https://github.com/403access/mailr.git) into the exclusive
+workspace, and starts OpenCode inside the sandbox.
+
+```bash
+sudo ./sandbox/agents/opencode/run.sh
+```
+
+OpenCode's config, auth, sessions and database live below
+`/var/lib/agent-shares/opencode-mailr`, so they survive VM recreation. The
+OpenCode config pins updates, allows edit/shell tools, and points at a small
+sandbox `AGENTS.md`. Use `/connect` in the TUI on the first run if no host
+OpenCode auth was copied.
+
+The guest is Linux and Mailr is a SwiftUI app, so the agent edits and reviews
+Swift but cannot run Xcode, the iOS Simulator or `Network.framework` builds.
+Commit in the sandbox; push from the host or add credentials deliberately.
+See [`agents/opencode/README.md`](agents/opencode/README.md) for options,
+profiles, image rebuilds and security notes.
+
 ## Configuration
 
 ```nix
