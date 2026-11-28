@@ -1,0 +1,120 @@
+# Harness (gitness): code hosting, UI, SSH and registry.
+#
+# The `harness` container never sees the host Docker socket. Pipelines use the
+# optional private `dind` service: a rootless dockerd in its own user
+# namespace, reachable only from this compose network. The dind helper needs
+# `privileged` for rootlesskit (fuse-overlayfs, slirp4netns, namespace setup),
+# but dockerd itself and every pipeline container run as an unprivileged user
+# inside that namespace, so a pipeline cannot reach host root.
+#
+# Everything the service keeps lives in ${HARNESS_DATA_DIR} (bind mount) and
+# the harness-dind volume (pipeline images). No other host path is writable.
+name: harness
+
+services:
+  harness:
+    image: ${HARNESS_IMAGE:-docker.io/harness/harness:3.3.0}
+    restart: unless-stopped
+    # The server only writes to /data and /tmp. /git is a declared image
+    # volume that 3.3.0 does not use (GITNESS_GIT_ROOT is /data); shadow it so
+    # Docker does not create an orphaned anonymous volume on every recreate.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 1024
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+      - /git:rw,noexec,nosuid,size=1m
+    environment:
+      # External URLs used in clone/checkout instructions.
+      GITNESS_URL_BASE: ${HARNESS_URL_BASE:-http://127.0.0.1:3001}
+      # What the pipeline clone step must use from inside a pipeline container.
+      GITNESS_URL_CONTAINER: ${HARNESS_URL_CONTAINER:-}
+      # Empty means "use /var/run/docker.sock", which is not mounted, so
+      # pipelines stay unavailable unless the dind profile is enabled.
+      GITNESS_DOCKER_HOST: ${HARNESS_DOCKER_HOST:-}
+      # Harness 3.3.0 pins API 1.41 in the image, below Docker 29's accepted
+      # range on some builds. Set the module option pipelines.apiVersion to ""
+      # for a newer image that negotiates the version itself.
+      GITNESS_DOCKER_API_VERSION: ${HARNESS_DOCKER_API_VERSION-1.44}
+      GITNESS_SSH_ENABLE: "true"
+      # Keep the in-container port equal to the published port so the clone URL
+      # Harness displays is correct for any sshPort.
+      GITNESS_SSH_PORT: ${HARNESS_SSH_PORT:-3022}
+      GITNESS_SSH_SERVER_KEY_PATH: /data/ssh/gitness.rsa
+      # Gitspaces would publish random ports on the private daemon and need
+      # extra plumbing; pipelines work without them.
+      GITNESS_GITSPACE_ENABLE: "false"
+      # Do not phone home to stats.drone.ci.
+      GITNESS_METRIC_ENABLED: "false"
+      GITNESS_USER_SIGNUP_ENABLED: "false"
+      GITNESS_PUBLIC_RESOURCE_CREATION_ENABLED: "false"
+      GITNESS_PRINCIPAL_ADMIN_UID: admin
+      GITNESS_PRINCIPAL_ADMIN_EMAIL: ${HARNESS_ADMIN_EMAIL:-admin@nixos.invalid}
+      GITNESS_PRINCIPAL_ADMIN_PASSWORD: ${HARNESS_ADMIN_PASSWORD:-}
+      # Git and caches write below HOME; the root filesystem is read-only.
+      HOME: /data
+    volumes:
+      - ${HARNESS_DATA_DIR}:/data
+    ports:
+      - "${HARNESS_BIND_ADDRESS:-127.0.0.1}:${HARNESS_PORT:-3001}:3000"
+      - "${HARNESS_BIND_ADDRESS:-127.0.0.1}:${HARNESS_SSH_PORT:-3022}:${HARNESS_SSH_PORT:-3022}"
+    networks:
+      backend:
+        ipv4_address: ${HARNESS_IP:-172.31.240.10}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  dind:
+    image: ${HARNESS_DIND_IMAGE:-docker.io/library/docker:29.10.1-dind-rootless}
+    # Only started with `--profile pipelines`; myHarness.pipelines.enable does
+    # that for you.
+    profiles:
+      - pipelines
+    restart: unless-stopped
+    # Required by rootlesskit: /dev/fuse for fuse-overlayfs and the namespace
+    # and slirp4netns setup. The daemon still runs as UID 1000 in a user
+    # namespace, so pipeline `privileged: true` only applies inside it.
+    # Do not add no-new-privileges here: it would block rootlesskit's setuid
+    # newuidmap helper.
+    privileged: true
+    pids_limit: 4096
+    stop_grace_period: 30s
+    environment:
+      # Plain TCP on the compose network. Never published to the host.
+      DOCKER_TLS_CERTDIR: ""
+    volumes:
+      - harness-dind:/home/rootless/.local/share/docker
+    tmpfs:
+      # The image also declares /var/lib/docker, but rootless dockerd uses the
+      # named volume above. Shadow it so Docker does not create an orphaned
+      # anonymous volume on every recreate.
+      - /var/lib/docker:rw,exec,size=64m
+    networks:
+      - backend
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "docker -H tcp://127.0.0.1:2375 info >/dev/null 2>&1"
+      interval: 15s
+      timeout: 10s
+      start_period: 30s
+      retries: 12
+
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: ${HARNESS_SUBNET:-172.31.240.0/24}
+
+volumes:
+  harness-dind:

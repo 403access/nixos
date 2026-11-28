@@ -112,8 +112,10 @@ in
         "live-restore" = true;
         # Containers on the default bridge cannot talk to each other.
         "icc" = false;
-        # Any container that gains a setuid binary still cannot escalate.
-        "no-new-privileges" = true;
+        # no-new-privileges is set per service in compose, not daemon-wide: a
+        # daemon default cannot be unset per container, and the Harness
+        # pipeline helper needs rootlesskit's setuid newuidmap. Every other
+        # compose file in this repository sets it explicitly.
         # Bounded, rotating logs instead of unbounded json files.
         "log-driver" = "local";
       };

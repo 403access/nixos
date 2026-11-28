@@ -70,6 +70,7 @@
       ./sandbox
       ./services
       ./tank-index.nix
+      ./harness.nix
       ./ocr-lab.nix
     ];
 
@@ -109,6 +110,17 @@
     aiOcr = true;
     aiSensitiveFilter = true;
     aiMaxFileMB = 100;
+  };
+
+  # Harness Open Source (gitness) in Docker on 127.0.0.1:3001. Git-over-SSH is
+  # on 127.0.0.1:3022. Pipelines use a private rootless Docker daemon, not the
+  # host socket; the admin password is generated in
+  # /var/lib/projects/harness/secrets/admin_password. See docs/harness.md.
+  myHarness = {
+    enable = true;
+    port = 3001;
+    sshPort = 3022;
+    pipelines.enable = true;
   };
 
   # CPU-first OCR benchmark on the same read-only pool. The dashboard, docs and

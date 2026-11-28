@@ -151,6 +151,32 @@ the decision instead of benchmarking a different implementation.
 See [docs/ocr-lab.md](docs/ocr-lab.md), [`ocr-lab/README.md`](ocr-lab/README.md)
 and the full site under [`ocr-lab/docs-site`](ocr-lab/docs-site).
 
+## Harness
+
+`myHarness` runs [Harness Open Source](https://github.com/harness/harness)
+(formerly Gitness): code hosting, web UI and API, git-over-SSH, OCI registry
+and CI pipelines. The server is `read_only`, drops all capabilities and only
+sees its own data directory. Pipelines use a private **rootless** Docker daemon
+instead of the host socket, so no pipeline can touch host images, the host
+daemon or host paths.
+
+```nix
+myHarness = {
+  enable = true;
+  port = 3001;          # loopback web UI / API
+  sshPort = 3022;       # loopback git-over-SSH
+  pipelines.enable = true;  # private rootless daemon; false = no privileged helper
+  # baseUrl = "https://nixos.<tailnet>.ts.net";
+};
+```
+
+The first admin password is generated once at
+`/var/lib/projects/harness/secrets/admin_password`. Data lives in
+`/var/lib/projects/harness/data` (SQLite database, repositories, SSH key,
+registry blobs); pipeline images live in the `harness-dind` volume. See
+[docs/harness.md](docs/harness.md) for the isolation model, pipeline clone
+routing, Tailscale access, backup and upgrade steps.
+
 ## Desktop profiles
 
 The host configuration now selects a desktop profile instead of hard-coding
@@ -466,6 +492,9 @@ sandbox/agents/opencode/   OpenCode + git + Mailr project profile
 services/                  Isolated Docker project services (project-up/down)
 services/templates/tank-index/  Read-only tank index, Prometheus, Grafana, MCP
 tank-index.nix             NixOS module: deploy the tank index stack at boot
+services/templates/harness/  Harness (gitness) server + private rootless pipeline daemon
+harness.nix                NixOS module: deploy Harness on 127.0.0.1:3001
+docs/harness.md            Harness: endpoints, isolation model, pipelines, backup
 ocr-lab/                   CPU-first OCR benchmark: Bun API, React UI, docs, site
 ocr-lab.nix                NixOS module: deploy OCR Lab on 127.0.0.1:8790
 docs/ocr-lab.md            OCR Lab: setup, engine matrix, read-only guarantee

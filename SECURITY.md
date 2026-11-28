@@ -3,7 +3,7 @@
 Known exposures on `nixos` and the decisions taken about them. Nothing in this
 file changes behaviour; it records what is open, why, and how to close it.
 
-Last reviewed: **2026-11-20** (from `scripts/zfs-audit.sh` on the live host).
+Last reviewed: **2026-11-29** (from `scripts/zfs-audit.sh` on the live host).
 
 ## Accepted risks (left unchanged on purpose)
 
@@ -129,6 +129,29 @@ This cannot be enabled on an existing dataset. The safe migration is:
 
 See [`docs/sandbox.md`](docs/sandbox.md) and
 [`sandbox/README.md`](sandbox/README.md) for the full model.
+
+## Harness pipeline helper is privileged
+
+`myHarness` runs Harness itself unprivileged, but its optional pipeline daemon
+(`harness-dind-1`) is `privileged: true`. This is deliberate:
+
+- rootlesskit needs `/dev/fuse`, subuid/subgid mapping via the setuid
+  `newuidmap` helper and slirp4netns, which a normal container cannot set up;
+- dockerd then runs as UID 1000 in a new user namespace, and every pipeline
+  container is nested inside that namespace. A pipeline `privileged: true` step
+  gets privileges only there, not on the host;
+- Harness never gets `/var/run/docker.sock`, so it cannot control the host
+  daemon, use host images or mount host paths.
+
+Residual risk: nested containers still share the host kernel, and a kernel
+vulnerability or resource-exhaustion attack can affect the host. Untrusted code
+belongs in `mySandbox` (KVM microVMs), not in a pipeline. Disable pipelines with
+`myHarness.pipelines.enable = false` if CI is not needed.
+
+Because a daemon-wide `no-new-privileges` default cannot be unset for the dind
+container and breaks `newuidmap`, it is now set per compose service instead of
+in `virtualisation.docker.daemon.settings`. Every compose file in this
+repository still sets it.
 
 ## Not a risk, but worth knowing
 

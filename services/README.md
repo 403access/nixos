@@ -16,6 +16,10 @@ they use the KVM microVMs from `mySandbox`.
     grafana/
     prometheus/
     secrets/         # generated Grafana admin password, never committed
+  harness/           # Harness (gitness): code hosting, UI, registry, pipelines
+    compose.yaml
+    data/            # SQLite database, repositories, SSH key, registry blobs
+    secrets/         # generated Harness admin password, never committed
   ocr-lab/           # CPU-first OCR benchmark, dashboard, docs, marketing
     compose.yaml
     Dockerfile
@@ -69,9 +73,13 @@ to root on the host.
 | Setting | Effect |
 | --- | --- |
 | `icc = false` | containers on the default bridge cannot talk to each other |
-| `no-new-privileges` | setuid helpers inside a container cannot escalate |
+| per-service `security_opt` | setuid helpers inside each container cannot escalate; every compose file sets `no-new-privileges:true` itself |
 | `live-restore` | restarting Docker does not kill running projects |
 | `log-driver = local` | bounded, compressed container logs |
+
+`no-new-privileges` is deliberately **not** a daemon-wide default any more: a
+daemon default cannot be unset per container, and the Harness pipeline helper
+needs rootlesskit's setuid `newuidmap`. Keep setting it per compose file.
 
 Per compose file, also use:
 
@@ -87,6 +95,13 @@ networks: [internal]
 
 Never add `network_mode: host`, `privileged: true`, or
 `/var/run/docker.sock` as a volume. Those three undo the isolation.
+
+The single exception is the optional `dind` helper in
+`templates/harness/compose.yaml`: it is a rootless dockerd in a user namespace
+and exists precisely so Harness never needs the host socket. It is privileged
+only so rootlesskit can set up `/dev/fuse`, subuid mapping and slirp4netns;
+pipeline containers stay inside that user namespace. See
+[`docs/harness.md`](../docs/harness.md).
 
 ### Networks: published service vs. no egress
 
