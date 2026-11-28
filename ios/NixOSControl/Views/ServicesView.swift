@@ -105,6 +105,7 @@ struct ServicesView: View {
             .scrollContentBackground(.hidden)
             .background(AppBackground())
             .navigationTitle("Services")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ServiceUnit.self) { service in
                 ServiceDetailView(service: service)
             }

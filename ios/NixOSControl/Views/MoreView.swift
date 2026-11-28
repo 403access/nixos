@@ -38,6 +38,7 @@ struct MoreView: View {
             .scrollContentBackground(.hidden)
             .background(AppBackground())
             .navigationTitle("More")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: MoreDestination.self) { destination in
                 switch destination {
                 case .storage:

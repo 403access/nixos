@@ -71,6 +71,7 @@ struct SandboxesView: View {
             }
             .background(AppBackground())
             .navigationTitle("Sandboxes")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Sandbox.self) { sandbox in
                 SandboxDetailView(sandboxName: sandbox.name)
             }

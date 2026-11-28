@@ -100,6 +100,7 @@ struct SessionsView: View {
             .scrollContentBackground(.hidden)
             .background(AppBackground())
             .navigationTitle("Sessions")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: SessionSummary.self) { session in
                 SessionDetailView(session: session)
             }

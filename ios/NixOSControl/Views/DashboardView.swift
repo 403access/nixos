@@ -42,6 +42,7 @@ struct DashboardView: View {
             }
             .appBackground()
             .navigationTitle("Dashboard")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
