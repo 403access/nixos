@@ -56,6 +56,49 @@ in
       description = "Loopback TCP port for the Grafana web UI.";
     };
 
+    mcpPort = lib.mkOption {
+      type = lib.types.port;
+      default = 9109;
+      description = "Loopback TCP port for the MCP server.";
+    };
+
+    aiExtract = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Extract text and metadata from file contents.";
+    };
+
+    aiEmbed = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Build local multilingual embeddings for hybrid search.";
+    };
+
+    aiOcr = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Run Tesseract on images and scanned PDFs.  This is the slowest phase;
+        set to false to finish the text/PDF/Office pass much sooner.
+      '';
+    };
+
+    aiSensitiveFilter = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Skip content that looks like credentials (private keys, passwords,
+        PINs/TANs, seed phrases, card data) and purge already-indexed matches.
+        Disabling this exposes those documents to MCP clients.
+      '';
+    };
+
+    aiMaxFileMB = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 100;
+      description = "Maximum file size for content extraction (media metadata is still read).";
+    };
+
     tankPath = lib.mkOption {
       type = lib.types.str;
       default = "/mnt/tank";
@@ -87,7 +130,13 @@ in
       environment = {
         TANK_PATH = cfg.tankPath;
         GRAFANA_PORT = toString cfg.port;
+        MCP_PORT = toString cfg.mcpPort;
         SCAN_INTERVAL = cfg.scanInterval;
+        AI_EXTRACT = if cfg.aiExtract then "1" else "0";
+        AI_EMBED = if cfg.aiEmbed then "1" else "0";
+        AI_OCR = if cfg.aiOcr then "1" else "0";
+        AI_SENSITIVE_FILTER = if cfg.aiSensitiveFilter then "1" else "0";
+        AI_MAX_FILE_BYTES = toString (cfg.aiMaxFileMB * 1024 * 1024);
       };
 
       serviceConfig = {

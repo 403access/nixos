@@ -1,29 +1,45 @@
-# Build the read-only tank indexer.
+# Read-only tank indexer with local content extraction and embeddings.
 #
-# The build needs one base image and no package index: the indexer uses only
-# the Python standard library.  Pin the base image by digest if you want the
-# build to be bit-for-bit reproducible.
-FROM docker.io/library/python:3.12-alpine
+# Debian slim (not Alpine) because onnxruntime, sqlite-vec and the document
+# extractors ship manylinux wheels.  The model is downloaded at build time into
+# /models, so the runtime container needs no egress.
+FROM docker.io/library/python:3.12-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     INDEX_ROOT=/tank \
     INDEX_DB=/data/index.db \
-    METRICS_PORT=9108
+    METRICS_PORT=9108 \
+    AI_TMP_DIR=/data/tmp \
+    FASTEMBED_CACHE_PATH=/models/fastembed \
+    HF_HOME=/models/hf \
+    HF_HUB_DISABLE_TELEMETRY=1
 
-RUN mkdir -p /app /data
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      tesseract-ocr \
+      tesseract-ocr-deu \
+      tesseract-ocr-eng \
+      poppler-utils \
+      ffmpeg \
+      libgomp1 \
+ && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY app.py /app/app.py
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
 
-# Run as root inside the container with only CAP_DAC_READ_SEARCH.  The cap is
-# what lets the indexer traverse every directory regardless of owner bits;
-# the tank bind mount is still read-only and the root filesystem is read-only.
-# /data is writable for the SQLite index only.
+# Bake the multilingual embedding model into the image.  The runtime network is
+# internal, so a runtime download would fail by design.
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', cache_dir='/models/fastembed')"
+
+COPY ai_config.py ai_extract.py ai_search.py app.py mcp_server.py /app/
+
+RUN mkdir -p /app /data /data/tmp /models
+
+# The indexer needs root only to traverse directories with CAP_DAC_READ_SEARCH;
+# /tank is a read-only bind mount and the root filesystem is read-only.
 USER 0:0
-EXPOSE 9108
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9108/healthz', timeout=3).read()"]
+EXPOSE 9108 9109
 
 CMD ["python3", "-u", "/app/app.py"]

@@ -10,7 +10,7 @@ they use the KVM microVMs from `mySandbox`.
   example/
     compose.yaml
     data/            # bind mounts, owned by the service user
-  tank-index/        # read-only tank indexer + Prometheus + Grafana
+  tank-index/        # read-only tank index, Prometheus, Grafana, MCP
     compose.yaml
     indexer/
     grafana/
@@ -26,9 +26,10 @@ Docker rewrites its storage constantly.
 
 `templates/tank-index` is deployed and started by the `myTankIndex` NixOS
 module (`tank-index.nix`), so it normally needs no manual step. It mounts
-`/mnt/tank` read-only, stores its SQLite index in a Docker volume, and exposes
-Grafana on `127.0.0.1:3000`. See [`docs/tank-index.md`](../docs/tank-index.md)
-for the metrics, password location and manual commands.
+`/mnt/tank` read-only, indexes metadata and extracted content, builds local
+embeddings, and exposes Grafana on `127.0.0.1:3000` and MCP on
+`127.0.0.1:9109`. See [`docs/tank-index.md`](../docs/tank-index.md) for the
+formats, metrics, MCP tools, password location and manual commands.
 
 ## Commands
 

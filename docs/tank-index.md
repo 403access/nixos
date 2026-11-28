@@ -1,29 +1,85 @@
 # Tank file index
 
-A read-only metadata index of `/mnt/tank`, with Prometheus metrics and a
-provisioned Grafana dashboard. The stack runs as the Docker project
-`tank-index` under `/var/lib/projects`, next to the other trusted services.
+A read-only index of `/mnt/tank` with metadata, extracted text, local
+multilingual embeddings, Prometheus metrics, Grafana dashboards and an MCP
+server for LLM agents. The stack runs as the Docker project `tank-index` under
+`/var/lib/projects`.
 
 ```text
 /mnt/tank ──ro──► indexer ──/metrics──► Prometheus ──► Grafana :3000
+                    │  │
+                    │  └── FTS5 + sqlite-vec (index-data volume)
                     │
-                    └── SQLite index (Docker volume, never on tank)
+                    └──/api/ai/*──► mcp (Streamable HTTP) ──► socat :9109
+                                                             │
+                                                             ▼
+                                                     OpenCode / Claude
 ```
 
 `myTankIndex` is enabled in `configuration.nix`. `nixos-rebuild switch`
 installs the stack files, generates a Grafana password once and starts
 `tank-index.service`.
 
+## Enable
+
+```nix
+myTankIndex = {
+  enable = true;
+  tankPath = "/mnt/tank";
+  port = 3000;          # Grafana, loopback only
+  mcpPort = 9109;       # MCP, loopback only
+  scanInterval = "12h";
+  aiExtract = true;
+  aiEmbed = true;
+  aiOcr = true;         # slowest phase; disable to finish text/docs sooner
+  aiSensitiveFilter = true;
+  aiMaxFileMB = 100;
+};
+```
+
 ## What is indexed
 
-For every directory entry below `/mnt/tank` the indexer stores:
+The metadata pass records, for every directory entry:
 
 - relative path, extension and first path component
 - size, modification time, mode, UID, GID, inode, device and link count
-- whether the entry is a directory or a symbolic link
+- whether it is a directory or a symbolic link
 
-File **contents are never opened**. Symlinks are recorded but not followed.
-Sockets, FIFOs and device nodes are skipped.
+The AI pass extracts searchable text and metadata from:
+
+| Format | Extractor |
+| --- | --- |
+| Text, code, Markdown, JSON, YAML, config, logs | UTF-8/encoding detection, binary sniffing |
+| HTML, XML, SVG | HTML text extraction |
+| PDF | `pdftotext`; OCR for pages with little/no text |
+| Images | EXIF + Tesseract OCR (`eng+deu`) |
+| DOCX, XLSX/XLSM, PPTX | native document libraries |
+| ODT, ODS, ODP, RTF | XML/RTF text extraction |
+| EPUB | spine HTML text |
+| EML, MBOX | headers, bodies, attachment names |
+| ZIP, TAR, TGZ, TBZ2, TXZ, 7z | entry names + small text/HTML entries |
+| Audio/video | `ffprobe` tags, duration, codecs, dimensions |
+| SQLite | schema, table and column names |
+| Unknown files | only if they look like text |
+
+OCR is bounded to 25 pages per PDF and 40 megapixel images by default.
+Archives are capped at 5,000 entries and 20 MiB of extracted text. Media files
+are **not transcribed**; only metadata is indexed.
+
+Content indexing excludes common credential containers by default:
+`Credentials`, `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, keychains,
+password/wallet directories, `id_rsa`, `id_ed25519`, `.env`, `.netrc` and
+`.pgpass`. The metadata index still lists those paths. Set
+`AI_EXCLUDE_NAMES` empty to include them, or add specific prefixes with
+`AI_EXCLUDE_PATHS`. Excluded content is purged from the AI tables when the
+queue is rebuilt.
+
+A conservative content filter also skips documents containing private-key
+blocks, password/API-key assignments, PIN/TAN patterns, seed phrases, IBAN/BIC
+or card data. It is enabled by default (`AI_SENSITIVE_FILTER=1`) and purges
+already-indexed matches once at startup. This is deliberately broader than the
+path list: credential files appear in backups under many different names.
+Disabling it is possible but exposes those documents to MCP clients.
 
 `.zfs` is excluded at every level. Indexing snapshot trees would multiply the
 file count by the number of retained snapshots and read the same data many
@@ -42,9 +98,13 @@ write even as root. The indexer runs as root **inside the container** with
 every capability dropped except `CAP_DAC_READ_SEARCH`, which is read/search
 only and lets it traverse directories owned by any UID. Its root filesystem is
 read-only and `no-new-privileges` is set. Its only writable path is the
-`index-data` volume at `/data`.
+`index-data` volume at `/data` (index DB and OCR scratch).
 
-Verify it on the host:
+The MCP container has **no tank mount**. It only calls the indexer's read-only
+HTTP API over the internal network. `tank_read` validates paths, rejects
+traversal, refuses symlinks, and bounds reads.
+
+Verify the mount on the host:
 
 ```bash
 docker inspect tank-index-indexer-1 \
@@ -54,50 +114,60 @@ docker exec -i tank-index-indexer-1 \
 # OSError: [Errno 30] Read-only file system: '/tank/nope'
 ```
 
-## Scan behaviour
+## Scan and AI pipeline
 
-- The first scan starts when the index is empty. After a restart, a recent
-  successful scan is reused: the next walk waits until `SCAN_INTERVAL`
+- The first metadata scan starts when the index is empty. After a restart, a
+  recent successful scan is reused: the next walk waits until `SCAN_INTERVAL`
   (default `12h`) has elapsed since the last finish. Failed or interrupted
-  scans retry immediately, and `POST /api/scan` forces one now. A full scan
-  catches deletions and renames without a separate change journal.
-- Rows are upserted in batches into SQLite in WAL mode, so `/metrics` keeps
-  answering during a scan. Entries not seen by the completed walk are deleted
-  in one transaction at the end.
-- A scan interrupted by a stop is marked `interrupted`; the table stays
-  queryable (with a mix of already-refreshed rows and the previous scan's
-  rows) and the next scan repairs it.
-- The first scan is the slow one. A metadata walk of a few million files on
-  spinning disks can take minutes to tens of minutes; later scans are similar
-  because the design favours correctness over incremental directory tracking.
-  Adjust `scanInterval` if the disk activity is unwelcome.
+  scans retry immediately, and `POST /api/scan` forces one now.
+- Metadata rows are upserted in batches into SQLite in WAL mode, so `/metrics`
+  keeps answering during a scan. Entries not seen by the walk are deleted at
+  the end.
+- After a metadata scan, changed files are queued in the `documents` table.
+  The extractor works through the queue in this order: text/code, PDF/Office/
+  email, archives, images, media, SQLite, unknown. Text search becomes useful
+  before the slow OCR phase finishes.
+- Extracted text is chunked into overlapping windows (1,200 chars, 200
+  overlap, at most 500 chunks per file) and written to SQLite FTS5.
+- The embedding worker runs behind extraction, using the local
+  `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` model
+  (384 dimensions). Vectors live in the `sqlite-vec` virtual table.
+- A container restart or host reboot does not force a full rescan when the
+  last one was recent. Extracted documents and vectors survive in the
+  `index-data` volume.
+- The first AI pass over 1.37M files can take hours to days, depending on how
+  much text/PDF/OCR work is in the pool. Monitor **Tank → Tank AI index** in
+  Grafana. Set `AI_OCR=0` if you want text, Office and PDF text layers without
+  waiting for image/scan OCR.
 
 ## Metrics
 
-Prometheus scrapes `indexer:9108/metrics` every 60 seconds. The main series:
+Prometheus scrapes `indexer:9108/metrics` every 60 seconds. Metadata series
+are documented in the previous version; the AI additions are:
 
 | Metric | Meaning |
 | --- | --- |
-| `tank_index_files_total` | Regular files currently indexed |
-| `tank_index_directories_total` | Directories |
-| `tank_index_symlinks_total` | Symbolic links |
-| `tank_index_bytes_total` | Sum of logical file sizes |
-| `tank_index_files_by_extension{ext}` | File count by extension (top 40, rest `other`) |
-| `tank_index_bytes_by_extension{ext}` | Bytes by extension |
-| `tank_index_files_by_top_directory{dir}` | Count by first path component (top 24) |
-| `tank_index_bytes_by_top_directory{dir}` | Bytes by first path component |
-| `tank_index_files_by_age{age}` | `7d`, `30d`, `90d`, `1y`, `older` |
-| `tank_index_files_by_size{size}` | `<1MiB` … `>=10GiB` |
-| `tank_index_scan_success` | 1 when the latest scan succeeded |
-| `tank_index_scan_running` | 1 while a scan is in progress |
-| `tank_index_last_scan_duration_seconds` | Duration of the latest scan |
-| `tank_index_last_scan_errors` | Stat/list errors (usually permissions) |
-| `tank_index_seconds_since_last_successful_scan` | Freshness, computed at scrape |
-| `tank_index_scans_total` | Successful scans since the index was created |
-| `tank_index_db_size_bytes` | SQLite index size including WAL |
+| `tank_index_documents_total{status}` | Documents by `pending`, `ok`, `skipped`, `error` |
+| `tank_index_chunks_total` | Extracted text chunks |
+| `tank_index_chunks_embedded` | Chunks with a vector |
+| `tank_index_ai_extract_queue` | Documents waiting for extraction |
+| `tank_index_ai_embed_queue` | Chunks waiting for embedding |
+| `tank_index_ai_extract_running` | 1 while the extractor is active |
+| `tank_index_ai_embed_running` | 1 while the embedder is active |
+| `tank_index_ai_ocr_documents` | Documents that used OCR |
+| `tank_index_ai_vector_store` | 1 when sqlite-vec is loaded |
+| `tank_index_ai_model_info{model,dim}` | Embedding model metadata |
 
-The dashboard **Tank → Tank file index** is provisioned from
-`services/templates/tank-index/grafana/dashboards/tank-index.json`.
+Existing metadata series such as `tank_index_files_total`,
+`tank_index_bytes_total`, `tank_index_last_scan_duration_seconds` and
+`tank_index_db_size_bytes` remain.
+
+Dashboards:
+
+- **Tank → Tank file index** — metadata counts, size, extension/directory
+  distribution, age/size buckets, scan health.
+- **Tank → Tank AI index** — extraction/embedding queues, chunks, embedding
+  progress, workers, OCR count, vector store.
 
 ## Access
 
@@ -109,21 +179,69 @@ user: admin
 password: sudo cat /var/lib/projects/tank-index/secrets/grafana_admin_password
 ```
 
-The password is generated with `openssl rand` (or `/dev/urandom`) the first
-time the service starts and is never copied into the Nix store. The file is
-mode 0644 inside a root-only 0700 directory because Docker Compose preserves
-the host mode on file secrets and Grafana runs as UID 472; host users still
-cannot traverse the directory. To reach Grafana from the phone
-or another machine, use Tailscale Serve rather than opening a firewall port:
+MCP also listens on loopback only:
 
-```bash
-sudo tailscale serve --bg https+insecure://127.0.0.1:3000
+```text
+http://127.0.0.1:9109/mcp
 ```
 
-Prometheus and the indexer are on the `backend` network with
-`internal: true`, so they have no egress and no published ports. Grafana joins
-that network to query Prometheus and `edge` only so its loopback port can be
-published.
+The password is generated once and is never copied into the Nix store. The
+file is mode 0644 inside a root-only 0700 directory because Docker Compose
+preserves the host mode on file secrets and Grafana runs as UID 472; host users
+still cannot traverse the directory.
+
+From the Mac, forward both ports:
+
+```bash
+ssh -N -L 3000:127.0.0.1:3000 -L 9109:127.0.0.1:9109 nixos@192.168.178.5
+```
+
+Then use `http://127.0.0.1:3000/` and `http://127.0.0.1:9109/mcp`. For phone
+or remote access, use Tailscale Serve rather than opening a firewall port.
+
+Prometheus, the indexer, MCP and the MCP proxy's backend leg are on the
+`internal: true` network with no egress. Grafana and the socat proxy are the
+only containers with an `edge` attachment; both publish on `127.0.0.1` only.
+
+## MCP tools
+
+The MCP server exposes:
+
+| Tool | Purpose |
+| --- | --- |
+| `tank_search` | Hybrid/text/semantic/metadata search; returns ranked snippets with paths |
+| `tank_read` | Read extracted chunks for a file; falls back to read-only text for plain files |
+| `tank_file_info` | Metadata plus extraction status for one path |
+| `tank_list` | List direct children of a directory |
+| `tank_status` | Extraction, chunk and embedding progress |
+
+Register it with OpenCode V2:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "tank-index": {
+        "type": "remote",
+        "url": "http://127.0.0.1:9109/mcp",
+        "oauth": false,
+        "codemode": false
+      }
+    }
+  }
+}
+```
+
+Then:
+
+```bash
+opencode mcp list
+# tank-index  connected
+```
+
+Claude and other Streamable HTTP MCP clients use the same URL. The MCP server
+has no authentication; keep it on loopback or behind Tailscale Serve/SSH.
 
 ## HTTP API
 
@@ -135,8 +253,9 @@ docker exec -i tank-index-indexer-1 python3 - <<'PY'
 import json, urllib.request
 for url in (
     "http://127.0.0.1:9108/healthz",
-    "http://127.0.0.1:9108/api/search?q=invoice&limit=10",
-    "http://127.0.0.1:9108/api/largest?limit=10",
+    "http://127.0.0.1:9108/api/ai/status",
+    "http://127.0.0.1:9108/api/ai/search?q=Rechnung&mode=hybrid&limit=5",
+    "http://127.0.0.1:9108/api/ai/file?path=docs/invoice.pdf",
 ):
     print(url)
     print(json.dumps(json.load(urllib.request.urlopen(url)), indent=2))
@@ -146,21 +265,26 @@ PY
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /metrics` | Prometheus metrics |
-| `GET /healthz` | Liveness and database check |
-| `GET /api/search?q=needle&limit=50` | Substring search over indexed paths |
-| `GET /api/largest?limit=20` | Largest regular files |
-| `POST /api/scan` | Start a scan now if none is running |
+| `GET /healthz` | Liveness, scan and worker state |
+| `GET /api/ai/status` | AI queue and chunk progress |
+| `GET /api/ai/search?q=&mode=&limit=&path=&ext=` | Hybrid, text, semantic or metadata search |
+| `GET /api/ai/file?path=&start=&count=` | Extracted chunks or raw text fallback |
+| `GET /api/ai/file-info?path=` | Metadata and extraction status |
+| `GET /api/ai/list?path=&limit=` | Direct directory children |
+| `GET /api/search?q=` | Legacy path substring search |
+| `GET /api/largest?limit=` | Largest regular files |
+| `POST /api/scan` | Start a metadata scan now |
 
-Search returns paths under `/mnt/tank` (the host label), not the container
-mount path.
+Search results use `/mnt/tank/...` host paths, never the container mount path.
 
 ## Operations
 
 ```bash
 systemctl status tank-index
 sudo journalctl -u tank-index -f       # install/build/start output
-sudo project-logs tank-index indexer   # indexer scan logs
-sudo project-logs tank-index           # all three services
+sudo project-logs tank-index indexer   # extractor/embedder/scan logs
+sudo project-logs tank-index mcp       # MCP server log
+sudo project-logs tank-index           # all services
 sudo project-down tank-index
 sudo project-up tank-index
 ```
@@ -172,43 +296,75 @@ docker exec -i tank-index-indexer-1 python3 -c \
   "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:9108/api/scan', method='POST'))"
 ```
 
-The index lives in the `tank-index_index-data` volume. Prometheus keeps 90
-days or 2 GB in `tank-index_prometheus-data`; Grafana state is in
-`tank-index_grafana-data`. `docker compose down` keeps all three;
-`down -v` deletes them.
+The index and vectors live in `tank-index_index-data`. Prometheus keeps 90 days
+or 2 GB in `tank-index_prometheus-data`; Grafana state is in
+`tank-index_grafana-data`. `docker compose down` keeps the volumes;
+`down -v` deletes them and forces a complete reindex.
 
 ## Configuration
 
-```nix
-myTankIndex = {
-  enable = true;
-  tankPath = "/mnt/tank";
-  port = 3000;          # loopback only
-  scanInterval = "12h";
-};
-```
+The NixOS options are in the example above. Compose also accepts:
 
-| Variable (compose) | Default | Meaning |
+| Variable | Default | Meaning |
 | --- | --- | --- |
 | `TANK_PATH` | `/mnt/tank` | Host path mounted read-only at `/tank` |
 | `GRAFANA_PORT` | `3000` | Loopback port for Grafana |
-| `SCAN_INTERVAL` | `12h` | Full-scan interval |
+| `MCP_PORT` | `9109` | Loopback port for the MCP proxy |
+| `SCAN_INTERVAL` | `12h` | Metadata full-scan interval |
+| `AI_ENABLE` | `1` | Master switch for the AI pass |
+| `AI_EXTRACT` | `1` | Extract content and metadata |
+| `AI_EMBED` | `1` | Build local embeddings |
+| `AI_OCR` | `1` | Tesseract OCR for images/scanned PDFs |
+| `AI_SENSITIVE_FILTER` | `1` | Skip/purge credential-looking content (private keys, PIN/TAN, passwords, card data) |
+| `AI_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Embedding model (baked into the image) |
+| `AI_MAX_FILE_BYTES` | `104857600` | Content extraction limit (media metadata and SQLite schemas still read) |
+| `AI_CHUNK_CHARS` / `AI_CHUNK_OVERLAP` | `1200` / `200` | Chunk size and overlap |
+| `AI_MAX_CHUNKS` | `500` | Chunks per file |
+| `AI_OCR_LANGS` | `eng+deu` | Tesseract languages |
+| `AI_OCR_MAX_PAGES` | `25` | OCR pages per PDF |
+| `AI_EXCLUDE_NAMES` | `Credentials,.ssh,…` | Path segments excluded from content indexing (empty disables the default list) |
+| `AI_EXCLUDE_PATHS` | — | Comma-separated relative path prefixes to exclude from content indexing |
+| `AI_EXTRACT_BATCH` / `AI_EMBED_BATCH` | `8` / `32` | Queue batch sizes |
+| `AI_EXTRACT_PAUSE` / `AI_EMBED_PAUSE` | `0` | Seconds between batches, to reduce load |
 | `INDEX_EXCLUDE` | — | Extra comma-separated names to skip |
 
 The module copies `services/templates/tank-index` into
 `/var/lib/projects/tank-index` on every start, so a rebuild updates the
-dashboards and indexer code. The `secrets` directory is preserved.
+dashboards, indexer and MCP code. The `secrets` directory is preserved.
+
+## Performance and storage
+
+- The embedding model is about 220 MB and is downloaded **at image build
+  time** into `/models`. Runtime containers have no egress.
+- The `index-data` volume grows with metadata, extracted text, FTS5 indexes and
+  vectors. Expect several GB for a text-heavy 1.37M-file pool; OCR text and
+  vectors can add tens of GB. The host root has ample free space.
+- Extraction is single-threaded so the two spinning disks are not saturated.
+  The embedder is a separate worker; both are visible in the AI dashboard.
+- `sqlite-vec` is loaded per connection; if the extension cannot load, the
+  index remains fully searchable via FTS5 and semantic mode is disabled.
+- Changing the model or chunk settings queues a re-embed or re-extraction
+  automatically. Changing extractor options such as OCR does not reset
+  already-skipped documents; run a metadata rescan or delete the `documents`
+  rows when you want a deliberate full retry.
 
 ## Limitations
 
-- **Logical bytes.** `tank_index_bytes_total` sums `st_size`. Hard-linked
-  files count once per path, and ZFS compression does not reduce the number.
-  Compare with `zfs list -o used` for the physical picture.
-- **Metadata only.** This is not full-text search. File contents are never
-  read, so the index stays fast and the pool is only touched for directory
-  metadata.
+- **Logical bytes.** `tank_index_bytes_total` sums `st_size`. Hard-linked files
+  count once per path, and ZFS compression does not reduce the number.
 - **No snapshot history.** `.zfs` is deliberately skipped.
-- **Permission errors** are counted in `tank_index_last_scan_errors` and logged;
-  they do not fail the scan.
-- **Single full walk.** There is no inotify watcher. Changes appear after the
-  next scan, or immediately after `POST /api/scan`.
+- **No audio/video transcription.** Media metadata only; no Whisper.
+- **Legacy Office.** `.doc` and `.xls` are not parsed; modern DOCX/XLSX/PPTX
+  are.
+- **Archives.** RAR is not supported, encrypted ZIP entries are skipped, and
+  nested archives are not recursed.
+- **OCR quality** depends on Tesseract and the language packs. German and
+  English are installed by default.
+- **Permission errors** are counted in `tank_index_last_scan_errors` and
+  skipped; `CAP_DAC_READ_SEARCH` avoids most of them.
+- **Single full metadata walk.** There is no inotify watcher. Changes appear
+  after the next scan, or immediately after `POST /api/scan`.
+- **Sensitive data.** Extracted text and vectors are stored in the index
+  volume. Everything stays local; no file content is sent to a cloud service.
+  The MCP endpoint is loopback-only, but an LLM client can read anything the
+  index has extracted. Treat the index volume as sensitive as the pool.

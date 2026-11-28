@@ -30,6 +30,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import ai_config
+import ai_extract
+import ai_search
+
 LOG = logging.getLogger("tank-index")
 
 
@@ -56,6 +60,13 @@ CACHE_SECONDS = int(os.environ.get("METRICS_CACHE_SECONDS", "60"))
 TOP_EXTENSIONS = int(os.environ.get("METRICS_TOP_EXTENSIONS", "40"))
 TOP_DIRECTORIES = int(os.environ.get("METRICS_TOP_DIRECTORIES", "24"))
 BATCH_SIZE = int(os.environ.get("INDEX_BATCH_SIZE", "5000"))
+
+AI = ai_config.from_env()
+_AI_EXTRACT_RUNNING = threading.Event()
+_AI_EMBED_RUNNING = threading.Event()
+_AI_CLEANUP_LOCK = threading.Lock()
+_AI_EXTRACT_GATE = threading.Lock()
+_AI_EMBED_GATE = threading.Lock()
 
 EXCLUDES = {".zfs", "lost+found"}
 EXCLUDES.update(
@@ -94,7 +105,22 @@ def connect(readonly: bool = False) -> sqlite3.Connection:
     con.execute("PRAGMA temp_store=MEMORY")
     con.execute("PRAGMA cache_size=-65536")
     con.row_factory = sqlite3.Row
+    if AI.enabled and AI.embed:
+        ai_search.load_vec(con)
     return con
+
+
+def _ensure_column(
+    con: sqlite3.Connection, table: str, column: str, definition: str
+) -> None:
+    columns = {
+        row["name"]
+        for row in con.execute("PRAGMA table_info(%s)" % table).fetchall()
+    }
+    if column not in columns:
+        con.execute(
+            "ALTER TABLE %s ADD COLUMN %s %s" % (table, column, definition)
+        )
 
 
 def init_db() -> None:
@@ -142,7 +168,32 @@ def init_db() -> None:
           value INTEGER NOT NULL
         );
         INSERT OR IGNORE INTO meta (key, value) VALUES ('successful_scans', 0);
+
+        CREATE TABLE IF NOT EXISTS documents (
+          path TEXT PRIMARY KEY,
+          source_size INTEGER NOT NULL DEFAULT 0,
+          source_mtime REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending',
+          ext TEXT NOT NULL DEFAULT '',
+          priority INTEGER NOT NULL DEFAULT 9,
+          extractor TEXT,
+          chars INTEGER NOT NULL DEFAULT 0,
+          chunks INTEGER NOT NULL DEFAULT 0,
+          ocr INTEGER NOT NULL DEFAULT 0,
+          error TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_attempt REAL,
+          extracted_at REAL
+        );
+        CREATE INDEX IF NOT EXISTS documents_status ON documents (status);
+        CREATE INDEX IF NOT EXISTS documents_next ON documents (next_attempt);
         """
+    )
+    _ensure_column(con, "documents", "ext", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(con, "documents", "priority", "INTEGER NOT NULL DEFAULT 9")
+    con.execute(
+        """CREATE INDEX IF NOT EXISTS documents_queue
+             ON documents (status, priority, source_size)"""
     )
     con.execute(
         """UPDATE scans
@@ -151,6 +202,14 @@ def init_db() -> None:
         (time.time(), "indexer restarted during a scan"),
     )
     con.commit()
+    if AI.enabled:
+        ai_search.init_schema(con, AI)
+        queued = ai_search.rebuild_queue(con, AI)
+        if queued:
+            LOG.info("queued %d documents for AI extraction", queued)
+        purged = ai_search.purge_sensitive(con, AI)
+        if purged:
+            LOG.warning("purged sensitive content from %d documents", purged)
     con.close()
 
 
@@ -304,6 +363,7 @@ def scan() -> None:
     finished = time.time()
     # Everything not seen by this walk is gone (or was never readable).
     con.execute("DELETE FROM files WHERE generation != ?", (generation,))
+    queued = ai_search.rebuild_queue(con, AI) if AI.enabled else 0
     con.execute(
         """UPDATE scans
              SET finished = ?, status = 'success', files = ?, directories = ?,
@@ -336,6 +396,7 @@ def scan() -> None:
         bytes_total,
         errors,
     )
+    _schedule_ai_cleanup()
 
 
 def run_scan_guarded() -> bool:
@@ -383,6 +444,163 @@ def _worker() -> None:
         run_scan_guarded()
         if _STOP.wait(INTERVAL_SECONDS):
             return
+
+
+def _ai_cleanup() -> None:
+    if not _AI_CLEANUP_LOCK.acquire(blocking=False):
+        return
+    try:
+        con = connect()
+        try:
+            removed = ai_search.cleanup_orphans(con)
+        finally:
+            con.close()
+        if removed:
+            LOG.info("removed %d orphaned AI documents", removed)
+            _invalidate_cache()
+    except Exception:  # noqa: BLE001 - cleanup is best-effort
+        LOG.exception("AI orphan cleanup failed")
+    finally:
+        _AI_CLEANUP_LOCK.release()
+
+
+def _schedule_ai_cleanup() -> None:
+    if AI.enabled:
+        threading.Thread(
+            target=_ai_cleanup, name="ai-cleanup", daemon=True
+        ).start()
+
+
+def _extract_one(
+    path: str, ext: str, size: int, mtime: float, priority: int
+) -> None:
+    absolute = os.path.join(ROOT, path)
+    try:
+        extraction = ai_extract.extract_file(absolute, ext, size, AI)
+    except (ValueError, OSError) as exc:
+        con = connect()
+        try:
+            ai_search.mark_skipped(
+                con, path, ext, size, mtime, priority, str(exc)
+            )
+        finally:
+            con.close()
+        LOG.info("skipped %s: %s", path, exc)
+        return
+    except Exception as exc:  # noqa: BLE001 - retry transient failures
+        con = connect()
+        try:
+            ai_search.mark_error(
+                con, path, ext, size, mtime, priority,
+                "%s: %s" % (type(exc).__name__, exc), AI,
+            )
+        finally:
+            con.close()
+        LOG.warning("extract failed %s: %s", path, exc)
+        return
+
+    if AI.sensitive_filter and ai_extract.contains_sensitive(extraction.text):
+        con = connect()
+        try:
+            ai_search.mark_skipped(
+                con, path, ext, size, mtime, priority,
+                "sensitive content (password/PIN/key)",
+            )
+        finally:
+            con.close()
+        LOG.info("skipped sensitive content: %s", path)
+        return
+
+    con = connect()
+    try:
+        chunks = ai_search.store_document(
+            con, path, ext, size, mtime, priority, extraction, AI
+        )
+    finally:
+        con.close()
+    LOG.info(
+        "indexed %s (%s, %d chars, %d chunks%s)",
+        path,
+        extraction.extractor,
+        len(extraction.text),
+        chunks,
+        ", OCR" if extraction.ocr else "",
+    )
+    for note in extraction.notes:
+        LOG.debug("%s: %s", path, note)
+
+
+def _extract_worker() -> None:
+    while not _STOP.is_set():
+        # Do not compete with the metadata walk for the disks or the writer.
+        if _SCAN_GATE.locked():
+            if _STOP.wait(5):
+                return
+            continue
+        if not _AI_EXTRACT_GATE.acquire(blocking=False):
+            if _STOP.wait(5):
+                return
+            continue
+        try:
+            _AI_EXTRACT_RUNNING.set()
+            con = connect()
+            try:
+                rows = ai_search.pending_documents(con, AI, AI.extract_batch)
+            finally:
+                con.close()
+            if not rows:
+                _AI_EXTRACT_RUNNING.clear()
+                if _STOP.wait(15):
+                    return
+                continue
+            for row in rows:
+                if _STOP.is_set():
+                    return
+                _extract_one(
+                    row["path"], row["ext"], row["size"], row["mtime"],
+                    row["priority"],
+                )
+                _invalidate_cache()
+                if AI.extract_pause and _STOP.wait(AI.extract_pause):
+                    return
+        except Exception:  # noqa: BLE001 - keep the worker alive
+            LOG.exception("AI extraction batch failed")
+            if _STOP.wait(30):
+                return
+        finally:
+            _AI_EXTRACT_RUNNING.clear()
+            _AI_EXTRACT_GATE.release()
+
+
+def _embed_worker() -> None:
+    while not _STOP.is_set():
+        if not _AI_EMBED_GATE.acquire(blocking=False):
+            if _STOP.wait(5):
+                return
+            continue
+        done = 0
+        try:
+            _AI_EMBED_RUNNING.set()
+            con = connect()
+            try:
+                done = ai_search.embed_pending(con, AI, AI.embed_batch)
+            finally:
+                con.close()
+        except Exception:  # noqa: BLE001 - model or vector failure
+            LOG.exception("embedding batch failed")
+            if _STOP.wait(60):
+                return
+        finally:
+            _AI_EMBED_RUNNING.clear()
+            _AI_EMBED_GATE.release()
+
+        if done:
+            _invalidate_cache()
+            if AI.embed_pause and _STOP.wait(AI.embed_pause):
+                return
+        else:
+            if _STOP.wait(15):
+                return
 
 
 def _escape_label(value) -> str:
@@ -607,6 +825,53 @@ def build_metrics() -> bytes:
             db_bytes = 0
         _help(lines, "tank_index_db_size_bytes", "gauge", "Size of the SQLite index including WAL.")
         _metric(lines, "tank_index_db_size_bytes", db_bytes)
+
+        if AI.enabled:
+            try:
+                ai_status = ai_search.status(con, AI)
+                _help(lines, "tank_index_ai_enabled", "gauge", "1 when AI indexing is enabled.")
+                _metric(lines, "tank_index_ai_enabled", 1)
+                _help(lines, "tank_index_documents_total", "gauge", "Documents by extraction status.")
+                for name, count in sorted(ai_status["documents"].items()):
+                    _metric(lines, "tank_index_documents_total", count, status=name)
+                _help(lines, "tank_index_chunks_total", "gauge", "Extracted text chunks.")
+                _metric(lines, "tank_index_chunks_total", ai_status["chunks_total"])
+                _help(lines, "tank_index_chunks_embedded", "gauge", "Chunks with a vector embedding.")
+                _metric(lines, "tank_index_chunks_embedded", ai_status["chunks_embedded"])
+                _help(lines, "tank_index_ai_extract_queue", "gauge", "Documents waiting for extraction.")
+                _metric(lines, "tank_index_ai_extract_queue", ai_status["documents_pending"])
+                _help(lines, "tank_index_ai_embed_queue", "gauge", "Chunks waiting for an embedding.")
+                _metric(
+                    lines, "tank_index_ai_embed_queue",
+                    ai_status["chunks_pending_embedding"],
+                )
+                _help(lines, "tank_index_ai_extract_running", "gauge", "1 while extracting content.")
+                _metric(
+                    lines, "tank_index_ai_extract_running",
+                    1 if _AI_EXTRACT_RUNNING.is_set() else 0,
+                )
+                _help(lines, "tank_index_ai_embed_running", "gauge", "1 while embedding chunks.")
+                _metric(
+                    lines, "tank_index_ai_embed_running",
+                    1 if _AI_EMBED_RUNNING.is_set() else 0,
+                )
+                _help(lines, "tank_index_ai_vector_store", "gauge", "1 when sqlite-vec is available.")
+                _metric(
+                    lines, "tank_index_ai_vector_store",
+                    1 if ai_search.VEC_AVAILABLE else 0,
+                )
+                _help(lines, "tank_index_ai_model_info", "gauge", "Embedding model metadata.")
+                _metric(
+                    lines, "tank_index_ai_model_info", 1,
+                    model=AI.model, dim=AI.dim,
+                )
+                ocr_docs = con.execute(
+                    "SELECT COUNT(*) AS count FROM documents WHERE ocr = 1"
+                ).fetchone()["count"]
+                _help(lines, "tank_index_ai_ocr_documents", "gauge", "Documents that used OCR.")
+                _metric(lines, "tank_index_ai_ocr_documents", ocr_docs)
+            except sqlite3.Error as exc:
+                LOG.debug("AI metrics unavailable: %s", exc)
     finally:
         con.close()
 
@@ -628,6 +893,48 @@ def metrics_payload() -> bytes:
 
 def _iso(epoch: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+
+def _relative_path(value: str) -> str:
+    value = (value or "").strip()
+    for prefix in (ROOT_LABEL, ROOT):
+        if value == prefix:
+            return ""
+        if value.startswith(prefix.rstrip("/") + "/"):
+            value = value[len(prefix.rstrip("/")) + 1:]
+            break
+    value = value.lstrip("/")
+    normalized = posixpath.normpath(value) if value else ""
+    if normalized in ("", "."):
+        return ""
+    if normalized == ".." or normalized.startswith("../"):
+        raise ValueError("path escapes the index root")
+    return normalized
+
+
+def _absolute_path(relative: str) -> str:
+    absolute = os.path.join(ROOT, relative)
+    real = os.path.realpath(absolute)
+    root = os.path.realpath(ROOT)
+    if real != root and not real.startswith(root + os.sep):
+        raise ValueError("path escapes the index root")
+    return absolute
+
+
+def _read_raw_text(relative: str):
+    if not relative:
+        return None
+    absolute = _absolute_path(relative)
+    if os.path.islink(absolute) or not os.path.isfile(absolute):
+        return None
+    text = ai_extract.read_text_file(
+        absolute, AI, limit_bytes=min(AI.max_file_bytes, 4 * 1024 * 1024)
+    )
+    if text is None:
+        return None
+    if len(text) > AI.max_text_chars:
+        text = text[: AI.max_text_chars]
+    return text
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -689,10 +996,169 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "scan_running": _SCAN_GATE.locked(),
+                    "ai_extract_running": _AI_EXTRACT_RUNNING.is_set(),
+                    "ai_embed_running": _AI_EMBED_RUNNING.is_set(),
                     "root": ROOT,
                     "database": DB_PATH,
                 },
             )
+            return
+
+        if path == "/api/ai/status":
+            if not AI.enabled:
+                self._json(200, {"enabled": False})
+                return
+            try:
+                con = self._connect()
+                try:
+                    result = ai_search.status(con, AI)
+                finally:
+                    con.close()
+            except sqlite3.Error as exc:
+                self._json(503, {"error": str(exc)})
+                return
+            result.update({
+                "enabled": True,
+                "scan_running": _SCAN_GATE.locked(),
+                "ai_extract_running": _AI_EXTRACT_RUNNING.is_set(),
+                "ai_embed_running": _AI_EMBED_RUNNING.is_set(),
+                "root": ROOT_LABEL,
+            })
+            self._json(200, result)
+            return
+
+        if path == "/api/ai/search":
+            if not AI.enabled:
+                self._json(503, {"error": "AI indexing is disabled"})
+                return
+            query = parse_qs(parsed.query)
+            needle = query.get("q", [""])[0].strip()
+            try:
+                limit = int(query.get("limit", ["10"])[0])
+            except ValueError:
+                limit = 10
+            mode = query.get("mode", ["hybrid"])[0]
+            try:
+                prefix = _relative_path(query.get("path", [""])[0])
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            extensions = [
+                value.strip()
+                for value in query.get("ext", [""])[0].split(",")
+                if value.strip()
+            ]
+            try:
+                con = self._connect()
+                try:
+                    result = ai_search.search(
+                        con, needle, AI, limit, mode, prefix, extensions,
+                        ROOT_LABEL,
+                    )
+                finally:
+                    con.close()
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            except sqlite3.Error as exc:
+                self._json(503, {"error": str(exc)})
+                return
+            self._json(200, result)
+            return
+
+        if path == "/api/ai/file":
+            if not AI.enabled:
+                self._json(503, {"error": "AI indexing is disabled"})
+                return
+            query = parse_qs(parsed.query)
+            try:
+                relative = _relative_path(query.get("path", [""])[0])
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            if not relative:
+                self._json(400, {"error": "path is required"})
+                return
+            try:
+                start = int(query.get("start", ["0"])[0])
+                count = int(query.get("count", ["3"])[0])
+            except ValueError:
+                start, count = 0, 3
+            try:
+                con = self._connect()
+                try:
+                    result = ai_search.read_document(
+                        con, relative, max(0, start), count
+                    )
+                finally:
+                    con.close()
+            except sqlite3.Error as exc:
+                self._json(503, {"error": str(exc)})
+                return
+            if result["total_chunks"] == 0:
+                raw = _read_raw_text(relative)
+                if raw is None:
+                    self._json(
+                        404,
+                        {"error": "no extracted text for this path"},
+                    )
+                    return
+                result["chunks"] = [{"chunk": 0, "text": raw}]
+                result["total_chunks"] = 1
+                result["raw"] = True
+            result["path"] = posixpath.join(ROOT_LABEL, relative)
+            result["root"] = ROOT_LABEL
+            self._json(200, result)
+            return
+
+        if path == "/api/ai/file-info":
+            if not AI.enabled:
+                self._json(503, {"error": "AI indexing is disabled"})
+                return
+            query = parse_qs(parsed.query)
+            try:
+                relative = _relative_path(query.get("path", [""])[0])
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            try:
+                con = self._connect()
+                try:
+                    result = ai_search.file_info(con, relative, ROOT_LABEL)
+                finally:
+                    con.close()
+            except sqlite3.Error as exc:
+                self._json(503, {"error": str(exc)})
+                return
+            if result is None:
+                self._json(404, {"error": "path not found"})
+                return
+            self._json(200, result)
+            return
+
+        if path == "/api/ai/list":
+            if not AI.enabled:
+                self._json(503, {"error": "AI indexing is disabled"})
+                return
+            query = parse_qs(parsed.query)
+            try:
+                prefix = _relative_path(query.get("path", [""])[0])
+                limit = int(query.get("limit", ["100"])[0])
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            try:
+                con = self._connect()
+                try:
+                    result = ai_search.list_directory(
+                        con, prefix, limit, ROOT_LABEL
+                    )
+                finally:
+                    con.close()
+            except sqlite3.Error as exc:
+                self._json(503, {"error": str(exc)})
+                return
+            self._json(200, result)
             return
 
         if path in ("/api/search", "/api/largest"):
@@ -796,6 +1262,19 @@ def main() -> int:
 
     worker = threading.Thread(target=_worker, name="indexer", daemon=True)
     worker.start()
+    if AI.enabled:
+        if AI.extract:
+            threading.Thread(
+                target=_extract_worker, name="ai-extract", daemon=True
+            ).start()
+        if AI.embed:
+            threading.Thread(
+                target=_embed_worker, name="ai-embed", daemon=True
+            ).start()
+        LOG.info(
+            "AI indexing enabled (model=%s, ocr=%s, chunk=%d)",
+            AI.model, AI.ocr, AI.chunk_chars,
+        )
     LOG.info(
         "listening on :%d, indexing %s every %ds with %d excluded names",
         PORT,

@@ -1,11 +1,11 @@
-# Tank file index: read-only indexer + Prometheus + Grafana.
+# Tank file index: read-only indexer + Prometheus + Grafana + MCP.
 #
 # The indexer mounts ${TANK_PATH} (default /mnt/tank) at /tank **read-only**.
 # Its SQLite index lives on the `index-data` volume, never on tank.
 #
-# Networks: `backend` is internal, so the indexer and Prometheus have no
-# egress.  Grafana is also attached to `edge` so its loopback port can be
-# published; it is the only container with a route off the project network.
+# Networks: `backend` is internal, so the indexer, Prometheus and MCP have no
+# egress.  Grafana and the socat MCP proxy are attached to `edge` only so their
+# loopback ports can be published.
 name: tank-index
 
 services:
@@ -34,14 +34,100 @@ services:
       INDEX_DB: /data/index.db
       SCAN_INTERVAL: ${SCAN_INTERVAL:-12h}
       METRICS_CACHE_SECONDS: "30"
-      LOG_LEVEL: INFO
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      AI_ENABLE: ${AI_ENABLE:-1}
+      AI_EXTRACT: ${AI_EXTRACT:-1}
+      AI_EMBED: ${AI_EMBED:-1}
+      AI_OCR: ${AI_OCR:-1}
+      AI_SENSITIVE_FILTER: ${AI_SENSITIVE_FILTER:-1}
+      AI_MODEL: ${AI_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
+      AI_CHUNK_CHARS: ${AI_CHUNK_CHARS:-1200}
+      AI_CHUNK_OVERLAP: ${AI_CHUNK_OVERLAP:-200}
+      AI_MAX_CHUNKS: ${AI_MAX_CHUNKS:-500}
+      AI_MAX_TEXT_CHARS: ${AI_MAX_TEXT_CHARS:-2000000}
+      AI_MAX_FILE_BYTES: ${AI_MAX_FILE_BYTES:-104857600}
+      AI_OCR_LANGS: ${AI_OCR_LANGS:-eng+deu}
+      AI_OCR_MAX_PAGES: ${AI_OCR_MAX_PAGES:-25}
+      AI_EXCLUDE_NAMES: ${AI_EXCLUDE_NAMES:-Credentials,credentials,.ssh,.gnupg,.aws,.kube,.docker,keychains,Keychain,Passwords,passwords,Wallets,wallets,id_rsa,id_ed25519,.env,.netrc,.pgpass,Zugänge,Zugang,Passwort,Passwörter,Kennwort,Mine,hashnest,hashnest.txt,card.txt}
+      AI_EXCLUDE_PATHS: ${AI_EXCLUDE_PATHS:-}
+      AI_EXTRACT_BATCH: ${AI_EXTRACT_BATCH:-8}
+      AI_EMBED_BATCH: ${AI_EMBED_BATCH:-32}
+      AI_EXTRACT_PAUSE: ${AI_EXTRACT_PAUSE:-0}
+      AI_EMBED_PAUSE: ${AI_EMBED_PAUSE:-0}
     volumes:
       # ``ro`` is enforced by the kernel mount, not by the indexer.
       - "${TANK_PATH:-/mnt/tank}:/tank:ro"
-      # Writable only for the index database (WAL + shm).
+      # Writable only for the index database (WAL + shm) and OCR scratch.
       - index-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9108/healthz', timeout=3).read()"
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     networks:
       - backend
+
+  mcp:
+    build:
+      context: ./indexer
+    image: tank-index:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    environment:
+      TANK_INDEX_URL: http://indexer:9108
+      MCP_PORT: "9109"
+      HOME: /tmp
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    command: ["python3", "-u", "/app/mcp_server.py"]
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import socket; socket.create_connection(('127.0.0.1', 9109), 3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      indexer:
+        condition: service_started
+    networks:
+      - backend
+
+  mcp-proxy:
+    image: docker.io/alpine/socat:1.8.0.0
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    command: ["TCP-LISTEN:9109,fork,reuseaddr", "TCP:mcp:9109"]
+    ports:
+      - "127.0.0.1:${MCP_PORT:-9109}:9109"
+    depends_on:
+      mcp:
+        condition: service_healthy
+    networks:
+      - backend
+      - edge
 
   prometheus:
     image: docker.io/prom/prometheus:v2.55.1

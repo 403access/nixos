@@ -1,0 +1,135 @@
+"""Configuration shared by the AI extractor, embedder and HTTP API."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+
+def _bool(name: str, default: bool) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+
+
+DEFAULT_EXCLUDES = (
+    "Credentials,credentials,.ssh,.gnupg,.aws,.kube,.docker,keychains,"
+    "Keychain,Passwords,passwords,Wallets,wallets,id_rsa,id_ed25519,"
+    ".env,.netrc,.pgpass,Zugänge,Zugang,Passwort,Passwörter,Kennwort,"
+    "Mine,hashnest,hashnest.txt,card.txt"
+)
+
+
+@dataclass(frozen=True)
+class AISettings:
+    enabled: bool
+    extract: bool
+    embed: bool
+    ocr: bool
+    sensitive_filter: bool
+    model: str
+    dim: int
+    tmp_dir: str
+    exclude_names: tuple
+    exclude_paths: tuple
+    chunk_chars: int
+    chunk_overlap: int
+    max_chunks: int
+    max_text_chars: int
+    max_file_bytes: int
+    extract_batch: int
+    embed_batch: int
+    extract_pause: float
+    embed_pause: float
+    max_attempts: int
+    error_backoff: int
+    ocr_langs: str
+    ocr_max_pages: int
+    ocr_min_chars: int
+    ocr_timeout: int
+    ocr_image_max_pixels: int
+    pdf_timeout: int
+    ffprobe_timeout: int
+    archive_max_entries: int
+    archive_max_bytes: int
+    archive_max_entry: int
+    sheet_max_rows: int
+    sheet_max_cols: int
+    mail_max: int
+    snippet_chars: int
+    fts_candidates: int
+    vec_candidates: int
+    rrf_k: int
+
+
+def from_env() -> AISettings:
+    return AISettings(
+        enabled=_bool("AI_ENABLE", True),
+        extract=_bool("AI_EXTRACT", True),
+        embed=_bool("AI_EMBED", True),
+        # The user asked for "everything possible"; OCR is the slowest phase
+        # and can be disabled with AI_OCR=0 without disabling extraction.
+        ocr=_bool("AI_OCR", True),
+        sensitive_filter=_bool("AI_SENSITIVE_FILTER", True),
+        model=os.environ.get(
+            "AI_MODEL",
+            "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        ),
+        dim=_int("AI_DIM", 384),
+        tmp_dir=os.environ.get("AI_TMP_DIR", "/data/tmp"),
+        exclude_names=tuple(
+            name.strip()
+            for name in os.environ.get(
+                "AI_EXCLUDE_NAMES", DEFAULT_EXCLUDES
+            ).split(",")
+            if name.strip()
+        ),
+        exclude_paths=tuple(
+            path.strip().strip("/")
+            for path in os.environ.get("AI_EXCLUDE_PATHS", "").split(",")
+            if path.strip().strip("/")
+        ),
+        chunk_chars=_int("AI_CHUNK_CHARS", 1200),
+        chunk_overlap=_int("AI_CHUNK_OVERLAP", 200),
+        max_chunks=_int("AI_MAX_CHUNKS", 500),
+        max_text_chars=_int("AI_MAX_TEXT_CHARS", 2_000_000),
+        max_file_bytes=_int("AI_MAX_FILE_BYTES", 100 * 1024 * 1024),
+        extract_batch=_int("AI_EXTRACT_BATCH", 8),
+        embed_batch=_int("AI_EMBED_BATCH", 32),
+        extract_pause=_float("AI_EXTRACT_PAUSE", 0.0),
+        embed_pause=_float("AI_EMBED_PAUSE", 0.0),
+        max_attempts=_int("AI_MAX_ATTEMPTS", 3),
+        error_backoff=_int("AI_ERROR_BACKOFF", 3600),
+        ocr_langs=os.environ.get("AI_OCR_LANGS", "eng+deu"),
+        ocr_max_pages=_int("AI_OCR_MAX_PAGES", 25),
+        ocr_min_chars=_int("AI_OCR_MIN_CHARS", 40),
+        ocr_timeout=_int("AI_OCR_TIMEOUT", 120),
+        ocr_image_max_pixels=_int("AI_OCR_IMAGE_MAX_PIXELS", 40_000_000),
+        pdf_timeout=_int("AI_PDF_TIMEOUT", 180),
+        ffprobe_timeout=_int("AI_FFPROBE_TIMEOUT", 30),
+        archive_max_entries=_int("AI_ARCHIVE_MAX_ENTRIES", 5000),
+        archive_max_bytes=_int("AI_ARCHIVE_MAX_BYTES", 20 * 1024 * 1024),
+        archive_max_entry=_int("AI_ARCHIVE_MAX_ENTRY", 5 * 1024 * 1024),
+        sheet_max_rows=_int("AI_SHEET_MAX_ROWS", 5000),
+        sheet_max_cols=_int("AI_SHEET_MAX_COLS", 100),
+        mail_max=_int("AI_MAIL_MAX", 50),
+        snippet_chars=_int("AI_SNIPPET_CHARS", 400),
+        fts_candidates=_int("AI_FTS_CANDIDATES", 100),
+        vec_candidates=_int("AI_VEC_CANDIDATES", 100),
+        rrf_k=_int("AI_RRF_K", 60),
+    )

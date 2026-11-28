@@ -101,7 +101,13 @@
     enable = true;
     tankPath = "/mnt/tank";
     port = 3000;
+    mcpPort = 9109;
     scanInterval = "12h";
+    aiExtract = true;
+    aiEmbed = true;
+    aiOcr = true;
+    aiSensitiveFilter = true;
+    aiMaxFileMB = 100;
   };
 
   nixpkgs.config.allowUnfree = true;

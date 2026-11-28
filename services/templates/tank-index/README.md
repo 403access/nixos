@@ -1,25 +1,28 @@
 # tank-index
 
-A read-only index of `/mnt/tank` with Prometheus metrics and a provisioned
-Grafana dashboard.
+A read-only index of `/mnt/tank` with metadata, extracted text, local
+multilingual embeddings, Prometheus metrics, provisioned Grafana dashboards and
+an MCP server for LLM agents.
 
 ```text
-/mnt/tank  ──ro──►  indexer ──/metrics──► prometheus ──► grafana :3000
+/mnt/tank ──ro──► indexer ──/metrics──► prometheus ──► grafana :3000
+                    │  │
+                    │  └── FTS5 + sqlite-vec (index-data volume)
                     │
-                    └── SQLite metadata index (index-data volume)
+                    └──/api/ai/*──► mcp :9109 ──► socat :9109
 ```
 
-The indexer records file metadata only: path, size, mtime, ownership, mode,
-inode and extension. It never opens file contents and never writes to the
-pool. See [`docs/tank-index.md`](../../../docs/tank-index.md) for the design,
-security model and deployment notes.
+The indexer never writes to the pool. See
+[`docs/tank-index.md`](../../../docs/tank-index.md) for extraction formats,
+security, metrics, MCP registration and tuning.
 
 ## Quick start with the NixOS module
 
 `configuration.nix` imports [`../../../tank-index.nix`](../../../tank-index.nix)
 and enables `myTankIndex`, so `nixos-rebuild switch` installs and starts the
 stack. Open <http://127.0.0.1:3000/> and log in as `admin` with the password
-from `/var/lib/projects/tank-index/secrets/grafana_admin_password`.
+from `/var/lib/projects/tank-index/secrets/grafana_admin_password`. MCP is at
+`http://127.0.0.1:9109/mcp`.
 
 ## Quick start without the module
 
@@ -30,20 +33,45 @@ sudo project-logs tank-index
 
 Then open <http://127.0.0.1:3000/>.
 
+## MCP
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "tank-index": {
+        "type": "remote",
+        "url": "http://127.0.0.1:9109/mcp",
+        "oauth": false,
+        "codemode": false
+      }
+    }
+  }
+}
+```
+
+Tools: `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
+`tank_status`.
+
 ## Endpoints
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /metrics` | Prometheus text metrics |
-| `GET /healthz` | Liveness/readiness JSON |
-| `GET /api/search?q=needle&limit=50` | Substring search over indexed paths |
+| `GET /healthz` | Liveness, scan and worker state |
+| `GET /api/ai/status` | Extraction and embedding progress |
+| `GET /api/ai/search?q=&mode=&limit=` | Hybrid/text/semantic/metadata search |
+| `GET /api/ai/file?path=&start=&count=` | Extracted chunks or raw text |
+| `GET /api/ai/file-info?path=` | Metadata and extraction status |
+| `GET /api/ai/list?path=&limit=` | Directory listing |
+| `GET /api/search?q=needle&limit=50` | Path substring search |
 | `GET /api/largest?limit=20` | Largest indexed files |
-| `POST /api/scan` | Request an immediate rescan |
+| `POST /api/scan` | Request an immediate metadata scan |
 
-The HTTP port is only on the internal Docker network. Use
+The indexer HTTP port is only on the internal Docker network. Use
 `docker exec -i tank-index-indexer-1 python3 ...` or a temporary `docker run`
-on that network to query the API; it is deliberately not published on the
-host.
+on that network to query it. MCP is the published loopback endpoint.
 
 ## Configuration
 
@@ -51,8 +79,18 @@ host.
 | --- | --- | --- |
 | `TANK_PATH` | `/mnt/tank` | Host path mounted read-only at `/tank` |
 | `GRAFANA_PORT` | `3000` | Loopback port for Grafana |
-| `SCAN_INTERVAL` | `12h` | Time between full scans (`30m`, `1d`, seconds) |
-| `INDEX_EXCLUDE` | — | Extra comma-separated names to skip (`.zfs` and `lost+found` are always skipped) |
+| `MCP_PORT` | `9109` | Loopback port for MCP |
+| `SCAN_INTERVAL` | `12h` | Time between full metadata scans |
+| `AI_ENABLE` | `1` | Master switch for the AI pass |
+| `AI_EXTRACT` | `1` | Extract content and metadata |
+| `AI_EMBED` | `1` | Build local embeddings |
+| `AI_OCR` | `1` | OCR images and scanned PDFs |
+| `AI_SENSITIVE_FILTER` | `1` | Skip/purge credential-looking content |
+| `AI_MODEL` | multilingual MiniLM | Embedding model baked into the image |
+| `AI_MAX_FILE_BYTES` | `104857600` | Content extraction limit |
+| `AI_EXCLUDE_NAMES` | credential list | Path segments excluded from content indexing (empty disables) |
+| `AI_EXCLUDE_PATHS` | — | Relative prefixes excluded from content indexing |
+| `INDEX_EXCLUDE` | — | Extra names to skip (`.zfs`, `lost+found` always skipped) |
 
 Set these in the systemd unit (the module) or in a local `.env` next to
 `compose.yaml` for a manual install.

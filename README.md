@@ -21,7 +21,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Logs** — parsed system and service journals with severity filters, search, follow-tail, repeat collapsing and expandable metadata.
 - **Themes** — desktop profile, GTK theme and wallpaper gallery with screenshots, details and one-click apply.
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
-- **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank` without opening file contents, exposes Prometheus metrics, and ships a provisioned Grafana dashboard for file counts, size by extension, directory distribution, age and size buckets, and scan health. The indexer cannot write to the pool.
+- **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction and embedding progress; the indexer cannot write to the pool.
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
 - **Peripherals** — Logitech receiver details, paired devices, battery, signal strength, and firmware, read over HID++.
 - **Agent sandboxes** — untrusted agents and their Docker containers run in KVM microVMs with a separate kernel and network namespace. The host can reach a sandbox; a sandbox cannot reach the host or another sandbox. Work is shared only through an exclusive workspace or explicit `--share` folders. The web console and iOS app can list, create, start, stop, remove and read logs from sandboxes.
@@ -59,9 +59,11 @@ design notes.
 ## Tank file index
 
 `myTankIndex` runs a read-only index of `/mnt/tank` in Docker, next to
-Prometheus and a provisioned Grafana. The indexer records file metadata only
-(never contents), excludes ZFS snapshot trees, and cannot write to the pool:
-the bind mount is kernel-enforced read-only and the container has a read-only
+Prometheus, a provisioned Grafana and an MCP server. The metadata pass records
+paths, sizes, ownership and timestamps. The AI pass extracts text from text,
+code, PDF, Office, EPUB, email, archives, images (OCR), media metadata and
+SQLite schemas, then builds local multilingual embeddings for hybrid search.
+The bind mount is kernel-enforced read-only and the container has a read-only
 root filesystem with every capability except read/search dropped.
 
 ```nix
@@ -69,23 +71,49 @@ myTankIndex = {
   enable = true;
   tankPath = "/mnt/tank";
   port = 3000;          # Grafana, loopback only
+  mcpPort = 9109;       # MCP, loopback only
   scanInterval = "12h";
+  aiExtract = true;
+  aiEmbed = true;
+  aiOcr = true;         # slowest phase; set false to finish text/docs sooner
+  aiSensitiveFilter = true;
+  aiMaxFileMB = 100;
 };
 ```
 
 After `sudo nixos-rebuild switch`, open <http://127.0.0.1:3000/>. The Grafana
 admin password is generated once at
-`/var/lib/projects/tank-index/secrets/grafana_admin_password`. The dashboard
-shows file counts, total size, extension and directory breakdowns, age and size
-distributions, and scan health. Use Tailscale Serve rather than a firewall
-port to reach it remotely:
+`/var/lib/projects/tank-index/secrets/grafana_admin_password`. The **Tank AI
+index** dashboard shows extraction and embedding queues; the first pass over a
+large pool can take hours or days.
 
-```bash
-sudo tailscale serve --bg https+insecure://127.0.0.1:3000
+LLM agents connect to the MCP server at `http://127.0.0.1:9109/mcp`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "tank-index": {
+        "type": "remote",
+        "url": "http://127.0.0.1:9109/mcp",
+        "oauth": false,
+        "codemode": false
+      }
+    }
+  }
+}
 ```
 
-See [docs/tank-index.md](docs/tank-index.md) for metrics, the internal search
-API, manual rescans and troubleshooting.
+The tools are `tank_search`, `tank_read`, `tank_file_info`, `tank_list` and
+`tank_status`. From the Mac, forward the ports over SSH:
+
+```bash
+ssh -N -L 3000:127.0.0.1:3000 -L 9109:127.0.0.1:9109 nixos@192.168.178.5
+```
+
+See [docs/tank-index.md](docs/tank-index.md) for extraction formats, metrics,
+the internal API, MCP registration, tuning and troubleshooting.
 
 ## Desktop profiles
 
@@ -400,11 +428,11 @@ sandbox/                   Agent sandbox: KVM microVMs and per-sandbox networks
 sandbox/agent-base/        Docker-capable agent image (Containerfile)
 sandbox/agents/opencode/   OpenCode + git + Mailr project profile
 services/                  Isolated Docker project services (project-up/down)
-services/templates/tank-index/  Read-only tank indexer + Prometheus + Grafana
+services/templates/tank-index/  Read-only tank index, Prometheus, Grafana, MCP
 tank-index.nix             NixOS module: deploy the tank index stack at boot
 SECURITY.md                Known exposures and accepted risks
 docs/sandbox.md            Sandbox operator guide: network model, verify, limits
-docs/tank-index.md         Tank file index: read-only mount, metrics, Grafana
+docs/tank-index.md         Tank index: extraction, embeddings, MCP, Grafana
 docs/backup.md             Snapshot and offsite backup status for tank
 docs/apple-keyboard.md     Apple keyboard: Bluetooth pairing, RDP and InputLeap bridges
 docs/peripherals.md        Logitech receiver, HID++ probe, API and UIs
