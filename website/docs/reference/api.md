@@ -116,6 +116,20 @@ processes. Network rates are derived from the TCP socket counters reported by
       "network_tx_bps": 0.0
     }
   ],
+  "sandboxes": [
+    {
+      "name": "mailr-opencode",
+      "kind": "sandbox",
+      "unit": "sandbox:mailr-opencode",
+      "tasks": 2,
+      "cpu_percent": 24.6,
+      "memory_bytes": 812648448,
+      "read_bps": 0.0,
+      "write_bps": 0.0,
+      "network_rx_bps": 136.4,
+      "network_tx_bps": 42.0
+    }
+  ],
   "processes": [
     {
       "pid": 54655,
@@ -135,9 +149,11 @@ processes. Network rates are derived from the TCP socket counters reported by
 ```
 
 CPU percentages are relative to one core and can exceed 100%. Memory is RSS
-summed per process; disk values are actual block I/O. Network values are TCP
-payload rates attributed from per-socket counters. The first sample after a
-server start has no CPU/I/O or network deltas yet.
+summed per process; disk values are actual block I/O. Network values for
+services and apps are TCP payload rates attributed from per-socket counters;
+sandbox values come from the VMM network namespace and include internet and
+host traffic. The first sample after a server start has no CPU/I/O or network
+deltas yet.
 
 ### `GET /api/resources/history`
 
@@ -148,13 +164,13 @@ taken every five seconds and kept for up to one hour.
 GET /api/resources/history?kind=services&minutes=15&metric=cpu&top=8
 ```
 
-- `kind`: `services` or `apps`
+- `kind`: `services`, `apps` or `sandboxes`
 - `minutes`: 1–60
 - `metric`: `cpu`, `memory`, `read`, `write`, `rx` or `tx` (also selects the
   top entities)
 - `top`: 1–12
 - `entities`: optional comma-separated keys (`unit` for services, `name` for
-  apps) to return specific timelines
+  apps and sandboxes) to return specific timelines
 
 ```json
 {

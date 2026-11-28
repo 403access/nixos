@@ -165,6 +165,16 @@ the Node documentation site, but not Xcode, the iOS Simulator or
 `Network.framework` builds. Push from the host or add credentials deliberately.
 See [`sandbox/agents/opencode/README.md`](../sandbox/agents/opencode/README.md).
 
+## Resources
+
+Running sandboxes appear in the Resources analytics as their own **Sandboxes**
+group, both in the web console and the iOS app. CPU and memory are attributed
+from the `krunvm` VMM process, disk from its block I/O, and network from the
+VMM network namespace (including internet and published-port traffic). The VMM
+and its `agent-vm` wrapper are removed from the service/app groups so the
+usage is not counted twice. History is available with
+`GET /api/resources/history?kind=sandboxes`.
+
 ## Verify
 
 ```bash

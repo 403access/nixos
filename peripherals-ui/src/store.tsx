@@ -86,7 +86,7 @@ interface Store {
   fetchStatusHistory(minutes: number, limit?: number): Promise<StatusSample[]>;
   fetchResources(): Promise<ResourceUsage | null>;
   fetchResourceHistory(params: {
-    kind: "services" | "apps";
+    kind: "services" | "apps" | "sandboxes";
     minutes: number;
     metric: ResourceHistoryMetric;
     top?: number;
@@ -215,7 +215,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
 
   const fetchResourceHistory = useCallback(
     async (params: {
-      kind: "services" | "apps";
+      kind: "services" | "apps" | "sandboxes";
       minutes: number;
       metric: ResourceHistoryMetric;
       top?: number;

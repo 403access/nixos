@@ -25,10 +25,10 @@ import type {
   ResourceUsage,
 } from "../types";
 
-type Mode = "services" | "apps" | "processes";
+type Mode = "services" | "apps" | "sandboxes" | "processes";
 type SortKey = "cpu" | "memory" | "read" | "write" | "rx" | "tx";
 type HistoryMetric = ResourceHistoryMetric;
-type HistoryKind = "services" | "apps";
+type HistoryKind = "services" | "apps" | "sandboxes";
 
 const CHART_COLORS = [
   "#5aa9ff",
@@ -69,6 +69,8 @@ function kindTone(kind: string): "good" | "warn" | "bad" | "muted" | "accent" {
       return "warn";
     case "app":
       return "good";
+    case "sandbox":
+      return "warn";
     default:
       return "muted";
   }
@@ -132,7 +134,11 @@ function rowsFor(usage: ResourceUsage, mode: Mode): Row[] {
   }
 
   const entries: ResourceEntry[] =
-    mode === "services" ? usage.services : usage.apps;
+    mode === "services"
+      ? usage.services
+      : mode === "sandboxes"
+        ? (usage.sandboxes ?? [])
+        : usage.apps;
   return entries.map((entry) => ({
     key: `${entry.unit}|${entry.name}`,
     name: entry.name,
@@ -185,6 +191,8 @@ export default function ResourcesView() {
   useEffect(() => {
     if (mode === "apps") {
       setHistoryKind("apps");
+    } else if (mode === "sandboxes") {
+      setHistoryKind("sandboxes");
     } else if (mode === "services") {
       setHistoryKind("services");
     }
@@ -337,6 +345,7 @@ export default function ResourcesView() {
                   [
                     ["services", "Services"],
                     ["apps", "Apps"],
+                    ["sandboxes", "Sandboxes"],
                   ] as const
                 ).map(([value, label]) => (
                   <button
@@ -408,6 +417,7 @@ export default function ResourcesView() {
                 [
                   ["services", "Services"],
                   ["apps", "Apps"],
+                  ["sandboxes", "Sandboxes"],
                   ["processes", "Processes"],
                 ] as const
               ).map(([value, label]) => (
@@ -453,9 +463,9 @@ export default function ResourcesView() {
           <p className="muted resource-note">
             CPU is relative to one core and can exceed 100% when a process uses
             several cores. Memory is resident memory (RSS) summed per process.
-            Disk values are actual block I/O. Network values are TCP
-            receive/send rates derived from per-socket counters; UDP traffic is
-            not counted.
+            Disk values are actual block I/O. Network values for services and apps are TCP receive/send rates derived
+            from per-socket counters; sandbox values come from the VMM network
+            namespace. UDP traffic is not counted.
           </p>
 
           {rows.length === 0 ? (
@@ -570,8 +580,14 @@ function ResourceDetail({
   onClose: () => void;
 }) {
   const { fetchResourceHistory } = useNixOSControl();
-  const historyKind: HistoryKind = row.kind === "app" ? "apps" : "services";
-  const entityKey = row.kind === "app" ? row.name : row.unit;
+  const historyKind: HistoryKind =
+    row.kind === "app"
+      ? "apps"
+      : row.kind === "sandbox"
+        ? "sandboxes"
+        : "services";
+  const entityKey =
+    row.kind === "app" || row.kind === "sandbox" ? row.name : row.unit;
   const [metric, setMetric] = useState<HistoryMetric>(historyMetric);
   const [entityHistory, setEntityHistory] = useState<ResourceHistory | null>(
     null,

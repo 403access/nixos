@@ -326,12 +326,25 @@ impl MockResources {
                     network_rx_bps: 3500.0,
                     network_tx_bps: 7000.0,
                 }],
+                sandboxes: vec![ResourceEntry {
+                    name: "mailr-opencode".to_string(),
+                    kind: "sandbox".to_string(),
+                    unit: "sandbox:mailr-opencode".to_string(),
+                    tasks: 1,
+                    cpu_percent: 5.0,
+                    memory_bytes: 1024 * 1024 * 1024,
+                    read_bps: 50.0,
+                    write_bps: 60.0,
+                    network_rx_bps: 70.0,
+                    network_tx_bps: 80.0,
+                }],
                 processes: vec![ProcessEntry {
                     pid: 54655,
                     name: "qemu-system-x86_64".to_string(),
                     command: "qemu-system-x86_64 -name guest=win11-stock".to_string(),
                     unit: "machine-qemu-8-win11-stock.scope".to_string(),
                     kind: "machine".to_string(),
+                    sandbox: None,
                     cpu_percent: 30.0,
                     memory_bytes: 2 * 1024 * 1024 * 1024,
                     read_bps: 900.0,
@@ -1819,7 +1832,10 @@ async fn resource_history_validates_parameters() {
     let fixture = fixture();
     let (status, _, body) = get(&fixture, "/api/resources/history?kind=processes").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(json(&body)["error"], "kind must be services or apps");
+    assert_eq!(
+        json(&body)["error"],
+        "kind must be services, apps or sandboxes"
+    );
 
     let (status, _, body) = get(&fixture, "/api/resources/history?metric=nope").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);

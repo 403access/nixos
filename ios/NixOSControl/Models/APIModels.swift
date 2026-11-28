@@ -348,6 +348,7 @@ struct ResourceProcess: Decodable, Identifiable {
     let command: String
     let unit: String
     let kind: String
+    let sandbox: String?
     let cpuPercent: Double
     let memoryBytes: Int64
     let readBps: Double
@@ -371,6 +372,7 @@ struct ResourceUsage: Decodable {
     let totalNetworkTxBps: Double
     let services: [ResourceEntry]
     let apps: [ResourceEntry]
+    let sandboxes: [ResourceEntry]?
     let processes: [ResourceProcess]
 }
 

@@ -17,7 +17,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Dashboard** — hostname, NixOS/kernel version, uptime, CPU usage, memory, load, root disk, ZFS pool health, temperatures, IP addresses, and Tailscale state. Tap or click CPU, memory, load or root disk for a one-hour history chart.
 - **Sessions** — a combined timeline of actions taken through the web and iOS apps (service changes, rebuilds, power) and the host's current console, SSH and RDP logins, with per-session logs, job output and shell commands including timestamps, execution time and exit status.
 - **Services** — search and filter systemd units grouped by role with technology tags, start/stop/restart, enable/disable at boot, and read journal logs.
-- **Resources** — live CPU, memory, disk and network I/O attribution for services, apps and individual processes, with time-series charts for the last hour.
+- **Resources** — live CPU, memory, disk and network I/O attribution for services, apps, agent sandboxes and individual processes, with time-series charts for the last hour.
 - **Logs** — parsed system and service journals with severity filters, search, follow-tail, repeat collapsing and expandable metadata.
 - **Themes** — desktop profile, GTK theme and wallpaper gallery with screenshots, details and one-click apply.
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
@@ -607,7 +607,7 @@ Authorization: Bearer <token>
 | `GET` | `/api/status` | Full system snapshot |
 | `GET` | `/api/status/history?minutes=60` | In-memory status history for charts |
 | `GET` | `/api/resources` | CPU, memory, disk and network I/O per service, app and process |
-| `GET` | `/api/resources/history?kind=services&minutes=15&metric=cpu` | Per-entity time series |
+| `GET` | `/api/resources/history?kind=services&minutes=15&metric=cpu` | Per-entity time series (`services`, `apps`, `sandboxes`) |
 | `GET` | `/api/themes` | Desktop theme catalog and current selection |
 | `POST` | `/api/themes/apply` | Apply a profile, GTK theme or wallpaper (starts a rebuild) |
 | `POST` | `/api/rdp/reset` | Reset stale xrdp sessions |

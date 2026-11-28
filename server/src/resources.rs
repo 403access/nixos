@@ -41,6 +41,9 @@ pub struct ProcessEntry {
     pub command: String,
     pub unit: String,
     pub kind: String,
+    /// Sandbox name when this process belongs to an agent microVM.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
     pub cpu_percent: f64,
     pub memory_bytes: i64,
     pub read_bps: f64,
@@ -63,6 +66,7 @@ pub struct ResourceUsage {
     pub total_network_tx_bps: f64,
     pub services: Vec<ResourceEntry>,
     pub apps: Vec<ResourceEntry>,
+    pub sandboxes: Vec<ResourceEntry>,
     pub processes: Vec<ProcessEntry>,
 }
 
@@ -108,7 +112,7 @@ pub struct ResourceHistory {
     pub totals: Vec<ResourceSeriesPoint>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct HistorySample {
     at: String,
     total_cpu_percent: f64,
@@ -119,6 +123,7 @@ struct HistorySample {
     total_network_tx_bps: f64,
     services: Vec<ResourceEntry>,
     apps: Vec<ResourceEntry>,
+    sandboxes: Vec<ResourceEntry>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -126,6 +131,8 @@ struct Counters {
     ticks: u64,
     read_bytes: u64,
     write_bytes: u64,
+    net_rx_bytes: u64,
+    net_tx_bytes: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -196,9 +203,32 @@ impl ResourceMonitor {
                 ticks: process.ticks,
                 read_bytes: process.read_bytes,
                 write_bytes: process.write_bytes,
+                net_rx_bytes: process.netdev.map(|value| value.0).unwrap_or(0),
+                net_tx_bytes: process.netdev.map(|value| value.1).unwrap_or(0),
             };
-            let (network_rx_bps, network_tx_bps) =
+            let (mut network_rx_bps, mut network_tx_bps) =
                 network.get(&process.pid).copied().unwrap_or((0.0, 0.0));
+            if let Some((net_rx_bytes, net_tx_bytes)) = process.netdev {
+                if elapsed_secs > 0.0 {
+                    network_rx_bps = inner
+                        .previous
+                        .get(&process.pid)
+                        .map(|old| {
+                            net_rx_bytes.saturating_sub(old.net_rx_bytes) as f64 / elapsed_secs
+                        })
+                        .unwrap_or(0.0);
+                    network_tx_bps = inner
+                        .previous
+                        .get(&process.pid)
+                        .map(|old| {
+                            net_tx_bytes.saturating_sub(old.net_tx_bytes) as f64 / elapsed_secs
+                        })
+                        .unwrap_or(0.0);
+                } else {
+                    network_rx_bps = 0.0;
+                    network_tx_bps = 0.0;
+                }
+            }
             let (cpu_percent, read_bps, write_bps) = if elapsed_secs > 0.0 {
                 match inner.previous.get(&process.pid) {
                     Some(old) => {
@@ -221,12 +251,20 @@ impl ResourceMonitor {
             };
 
             previous.insert(process.pid, counters);
+            let sandbox = process.sandbox.clone();
             processes.push(ProcessEntry {
                 pid: process.pid,
-                name: process.name.clone(),
+                name: sandbox.clone().unwrap_or_else(|| process.name.clone()),
                 command: process.command.clone(),
-                unit: process.unit.clone(),
-                kind: process.kind.clone(),
+                unit: sandbox
+                    .as_ref()
+                    .map(|name| format!("sandbox:{name}"))
+                    .unwrap_or_else(|| process.unit.clone()),
+                kind: sandbox
+                    .as_ref()
+                    .map(|_| "sandbox".to_string())
+                    .unwrap_or_else(|| process.kind.clone()),
+                sandbox,
                 cpu_percent,
                 memory_bytes: process.memory_bytes,
                 read_bps,
@@ -255,6 +293,7 @@ impl ResourceMonitor {
             total_network_tx_bps: usage.total_network_tx_bps,
             services: usage.services.clone(),
             apps: usage.apps.clone(),
+            sandboxes: usage.sandboxes.clone(),
         });
         while inner.history.len() > HISTORY_CAPACITY {
             inner.history.pop_front();
@@ -325,6 +364,9 @@ struct RawProcess {
     command: String,
     unit: String,
     kind: String,
+    sandbox: Option<String>,
+    /// Byte counters from the process's network namespace (`/proc/pid/net/dev`).
+    netdev: Option<(u64, u64)>,
     ticks: u64,
     memory_bytes: i64,
     read_bytes: u64,
@@ -367,6 +409,14 @@ fn read_processes() -> Vec<RawProcess> {
         });
         let name = process_name(executable.as_deref(), &comm);
         let command = read_command(&base, &comm);
+        let sandbox = sandbox_for_command(&command);
+        let netdev = if sandbox.is_some() && name == "krunvm" {
+            fs::read_to_string(base.join("net/dev"))
+                .ok()
+                .map(|contents| parse_netdev(&contents))
+        } else {
+            None
+        };
 
         let io = fs::read_to_string(base.join("io")).unwrap_or_default();
         let (read_bytes, write_bytes) = parse_io(&io);
@@ -377,6 +427,8 @@ fn read_processes() -> Vec<RawProcess> {
             command,
             unit,
             kind,
+            sandbox,
+            netdev,
             ticks,
             memory_bytes,
             read_bytes,
@@ -560,6 +612,89 @@ fn parse_io(contents: &str) -> (u64, u64) {
     (read, write)
 }
 
+/// Sum receive/transmit bytes for non-loopback interfaces in a process's
+/// network namespace. `/proc/<pid>/net/dev` is namespaced, so this captures
+/// internet and host traffic for a sandbox VMM that `ss` in the host namespace
+/// cannot see.
+fn parse_netdev(contents: &str) -> (u64, u64) {
+    let mut received = 0;
+    let mut sent = 0;
+    for line in contents.lines() {
+        let Some((interface, rest)) = line.split_once(':') else {
+            continue;
+        };
+        if interface.trim() == "lo" {
+            continue;
+        }
+        let fields: Vec<&str> = rest.split_whitespace().collect();
+        if fields.len() < 9 {
+            continue;
+        }
+        received += fields[0].parse::<u64>().unwrap_or(0);
+        sent += fields[8].parse::<u64>().unwrap_or(0);
+    }
+    (received, sent)
+}
+
+/// Identify the sandbox name from the VMM or wrapper command line.
+fn sandbox_for_command(command: &str) -> Option<String> {
+    let tokens: Vec<&str> = command.split_whitespace().collect();
+    let binary = |name: &str| {
+        tokens
+            .iter()
+            .position(|token| *token == name || token.rsplit('/').next() == Some(name))
+    };
+
+    if let Some(position) = binary("krunvm") {
+        if tokens.get(position + 1) == Some(&"start") {
+            if let Some(name) = tokens.get(position + 2) {
+                return valid_sandbox_name(name);
+            }
+        }
+    }
+
+    if let Some(position) = binary("agent-vm") {
+        match tokens.get(position + 1).copied() {
+            Some("start") => {
+                let mut index = position + 2;
+                while tokens.get(index) == Some(&"--detach") {
+                    index += 1;
+                }
+                if let Some(name) = tokens.get(index) {
+                    return valid_sandbox_name(name);
+                }
+            }
+            Some("run") => {
+                if let Some(index) = tokens.iter().position(|token| *token == "--name") {
+                    if let Some(name) = tokens.get(index + 1) {
+                        return valid_sandbox_name(name);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn valid_sandbox_name(value: &str) -> Option<String> {
+    if value.is_empty() || value == "." || value == ".." || value.len() > 63 {
+        return None;
+    }
+    let mut characters = value.chars();
+    let first = characters.next()?;
+    if !first.is_ascii_alphanumeric() {
+        return None;
+    }
+    if characters
+        .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-'))
+    {
+        Some(value.to_string())
+    } else {
+        None
+    }
+}
+
 fn read_command(base: &Path, comm: &str) -> String {
     let bytes = fs::read(base.join("cmdline")).unwrap_or_default();
     let mut parts = Vec::new();
@@ -686,8 +821,28 @@ fn build_usage(
 
     let mut services: HashMap<String, ResourceEntry> = HashMap::new();
     let mut apps: HashMap<String, ResourceEntry> = HashMap::new();
+    let mut sandboxes: HashMap<String, ResourceEntry> = HashMap::new();
 
     for process in &processes {
+        if let Some(sandbox) = &process.sandbox {
+            let entry = sandboxes
+                .entry(sandbox.clone())
+                .or_insert_with(|| ResourceEntry {
+                    name: sandbox.clone(),
+                    kind: "sandbox".to_string(),
+                    unit: format!("sandbox:{sandbox}"),
+                    ..ResourceEntry::default()
+                });
+            entry.tasks += 1;
+            entry.cpu_percent += process.cpu_percent;
+            entry.memory_bytes += process.memory_bytes;
+            entry.read_bps += process.read_bps;
+            entry.write_bps += process.write_bps;
+            entry.network_rx_bps += process.network_rx_bps;
+            entry.network_tx_bps += process.network_tx_bps;
+            continue;
+        }
+
         let service = services
             .entry(process.unit.clone())
             .or_insert_with(|| ResourceEntry {
@@ -728,6 +883,7 @@ fn build_usage(
 
     let services = top_entries(services.into_values().collect());
     let apps = top_entries(apps.into_values().collect());
+    let sandboxes = top_entries(sandboxes.into_values().collect());
     let processes = top_processes(processes);
 
     ResourceUsage {
@@ -743,6 +899,7 @@ fn build_usage(
         total_network_tx_bps,
         services,
         apps,
+        sandboxes,
         processes,
     }
 }
@@ -798,15 +955,15 @@ fn top_processes(mut processes: Vec<ProcessEntry>) -> Vec<ProcessEntry> {
 }
 
 fn entries_for<'a>(sample: &'a HistorySample, kind: &str) -> &'a [ResourceEntry] {
-    if kind == "apps" {
-        &sample.apps
-    } else {
-        &sample.services
+    match kind {
+        "apps" => &sample.apps,
+        "sandboxes" => &sample.sandboxes,
+        _ => &sample.services,
     }
 }
 
 fn entity_key(entry: &ResourceEntry, kind: &str) -> String {
-    if kind == "apps" {
+    if kind == "apps" || kind == "sandboxes" {
         entry.name.clone()
     } else {
         entry.unit.clone()
@@ -843,7 +1000,11 @@ fn build_history(
     entities: &[String],
     top: usize,
 ) -> ResourceHistory {
-    let kind = if kind == "apps" { "apps" } else { "services" };
+    let kind = match kind {
+        "apps" => "apps",
+        "sandboxes" => "sandboxes",
+        _ => "services",
+    };
     let top = top.clamp(1, MAX_HISTORY_SERIES);
     let mut selected: Vec<(String, String, String)> = Vec::new();
 
@@ -892,6 +1053,8 @@ fn build_history(
                     key.to_string(),
                     if kind == "apps" {
                         "app".to_string()
+                    } else if kind == "sandboxes" {
+                        "sandbox".to_string()
                     } else {
                         "service".to_string()
                     },
@@ -1054,7 +1217,114 @@ mod tests {
             total_network_tx_bps: 0.0,
             services,
             apps: Vec::new(),
+            sandboxes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn identifies_sandbox_commands() {
+        assert_eq!(
+            sandbox_for_command(
+                "/nix/store/abc-krunvm-0.2.3/bin/krunvm start mailr-opencode env -- /bin/sh"
+            ),
+            Some("mailr-opencode".to_string())
+        );
+        assert_eq!(
+            sandbox_for_command(
+                "/nix/store/abc-bash/bin/bash /nix/store/abc/agent-vm start --detach mailr-opencode"
+            ),
+            Some("mailr-opencode".to_string())
+        );
+        assert_eq!(
+            sandbox_for_command(
+                "/nix/store/abc/agent-vm run --detach --name agent-task -- /bin/sh"
+            ),
+            Some("agent-task".to_string())
+        );
+        assert_eq!(sandbox_for_command("krunvm start ../escape"), None);
+        assert_eq!(sandbox_for_command("nginx: worker process"), None);
+    }
+
+    #[test]
+    fn parses_netdev_counters() {
+        let contents = "Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n    lo: 10 1 0 0 0 0 0 0 20 1 0 0 0 0 0 0\n  eth0: 1000 10 0 0 0 0 0 0 2000 20 0 0 0 0 0 0\n";
+        assert_eq!(parse_netdev(contents), (1000, 2000));
+    }
+
+    fn sandbox_entry(name: &str, cpu: f64, memory: i64) -> ResourceEntry {
+        ResourceEntry {
+            name: name.to_string(),
+            kind: "sandbox".to_string(),
+            unit: format!("sandbox:{name}"),
+            tasks: 1,
+            cpu_percent: cpu,
+            memory_bytes: memory,
+            ..ResourceEntry::default()
+        }
+    }
+
+    #[test]
+    fn aggregates_sandbox_processes_separately() {
+        let processes = vec![
+            ProcessEntry {
+                pid: 10,
+                name: "mailr-opencode".to_string(),
+                command: "krunvm start mailr-opencode".to_string(),
+                unit: "sandbox:mailr-opencode".to_string(),
+                kind: "sandbox".to_string(),
+                sandbox: Some("mailr-opencode".to_string()),
+                cpu_percent: 25.0,
+                memory_bytes: 1024,
+                ..ProcessEntry::default()
+            },
+            ProcessEntry {
+                pid: 20,
+                name: "nginx".to_string(),
+                command: "nginx".to_string(),
+                unit: "nginx.service".to_string(),
+                kind: "service".to_string(),
+                sandbox: None,
+                cpu_percent: 5.0,
+                memory_bytes: 512,
+                ..ProcessEntry::default()
+            },
+        ];
+        let usage = build_usage(processes, 4, 4096, 5000);
+        assert_eq!(usage.sandboxes.len(), 1);
+        assert_eq!(usage.sandboxes[0].name, "mailr-opencode");
+        assert_eq!(usage.sandboxes[0].cpu_percent, 25.0);
+        assert_eq!(usage.services.len(), 1);
+        assert_eq!(usage.services[0].unit, "nginx.service");
+        assert!(usage
+            .processes
+            .iter()
+            .any(|process| process.sandbox.as_deref() == Some("mailr-opencode")));
+    }
+
+    #[test]
+    fn builds_sandbox_entity_history() {
+        let samples = vec![
+            HistorySample {
+                at: "2026-01-01T00:00:00Z".to_string(),
+                total_cpu_percent: 25.0,
+                total_memory_bytes: 1024,
+                sandboxes: vec![sandbox_entry("mailr-opencode", 25.0, 1024)],
+                ..HistorySample::default()
+            },
+            HistorySample {
+                at: "2026-01-01T00:00:05Z".to_string(),
+                total_cpu_percent: 50.0,
+                total_memory_bytes: 2048,
+                sandboxes: vec![sandbox_entry("mailr-opencode", 50.0, 2048)],
+                ..HistorySample::default()
+            },
+        ];
+        let history = build_history(&samples, "sandboxes", "cpu", &[], 4);
+        assert_eq!(history.kind, "sandboxes");
+        assert_eq!(history.series.len(), 1);
+        assert_eq!(history.series[0].name, "mailr-opencode");
+        assert_eq!(history.series[0].kind, "sandbox");
+        assert_eq!(history.series[0].points[1].cpu_percent, 50.0);
     }
 
     #[test]

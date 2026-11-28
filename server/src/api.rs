@@ -478,7 +478,13 @@ async fn resource_history(
     let kind = match query.kind.as_deref().unwrap_or("services") {
         "services" => "services",
         "apps" => "apps",
-        _ => return error_response(StatusCode::BAD_REQUEST, "kind must be services or apps"),
+        "sandboxes" => "sandboxes",
+        _ => {
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                "kind must be services, apps or sandboxes",
+            )
+        }
     };
     let minutes = query
         .minutes

@@ -4,6 +4,7 @@ import Charts
 enum ResourceMode: String, CaseIterable, Identifiable {
     case services = "Services"
     case apps = "Apps"
+    case sandboxes = "Sandboxes"
     case processes = "Processes"
 
     var id: String { rawValue }
@@ -12,11 +13,16 @@ enum ResourceMode: String, CaseIterable, Identifiable {
 enum ResourceHistoryKind: String, CaseIterable, Identifiable {
     case services = "Services"
     case apps = "Apps"
+    case sandboxes = "Sandboxes"
 
     var id: String { rawValue }
 
     var apiValue: String {
-        self == .apps ? "apps" : "services"
+        switch self {
+        case .services: return "services"
+        case .apps: return "apps"
+        case .sandboxes: return "sandboxes"
+        }
     }
 }
 
@@ -111,7 +117,7 @@ struct ResourcesView: View {
                 rowsSection(usage)
 
                 Section {
-                    Text("CPU is relative to one core and can exceed 100% on multi-core machines. Memory is resident memory (RSS) summed per process. Disk values are actual block I/O. Network values are TCP receive/send rates from per-socket counters; UDP traffic is not counted.")
+                    Text("CPU is relative to one core and can exceed 100% on multi-core machines. Memory is resident memory (RSS) summed per process. Disk values are actual block I/O. Network values for services and apps are TCP receive/send rates from per-socket counters; sandbox values come from the VMM network namespace. UDP traffic is not counted.")
                         .font(.caption2)
                         .foregroundStyle(Theme.textMuted)
                 }
@@ -204,6 +210,8 @@ struct ResourcesView: View {
         .onChange(of: mode) { _, value in
             if value == .apps {
                 historyKind = .apps
+            } else if value == .sandboxes {
+                historyKind = .sandboxes
             } else if value == .services {
                 historyKind = .services
             }
@@ -431,6 +439,24 @@ struct ResourcesView: View {
                     networkTx: entry.networkTxBps
                 )
             }
+        case .sandboxes:
+            rows = (usage.sandboxes ?? []).map { entry in
+                ResourceRow(
+                    id: entry.id,
+                    name: entry.name,
+                    kind: entry.kind,
+                    subtitle: entry.unit,
+                    unit: entry.unit,
+                    tasks: entry.tasks,
+                    pid: nil,
+                    cpu: entry.cpuPercent,
+                    memory: entry.memoryBytes,
+                    read: entry.readBps,
+                    write: entry.writeBps,
+                    networkRx: entry.networkRxBps,
+                    networkTx: entry.networkTxBps
+                )
+            }
         case .processes:
             rows = usage.processes.map { process in
                 ResourceRow(
@@ -533,6 +559,8 @@ private struct ResourceRowView: View {
             return Theme.warning
         case "app":
             return Theme.success
+        case "sandbox":
+            return Theme.warning
         default:
             return Theme.textMuted
         }
@@ -551,8 +579,16 @@ private struct ResourceDetailSheet: View {
     @State private var loading = true
 
     private var isProcess: Bool { row.pid != nil }
-    private var historyKind: String { row.kind == "app" ? "apps" : "services" }
-    private var entityKey: String { row.kind == "app" ? row.name : row.unit }
+    private var historyKind: String {
+        switch row.kind {
+        case "app": return "apps"
+        case "sandbox": return "sandboxes"
+        default: return "services"
+        }
+    }
+    private var entityKey: String {
+        row.kind == "app" || row.kind == "sandbox" ? row.name : row.unit
+    }
 
     var body: some View {
         NavigationStack {
@@ -566,7 +602,7 @@ private struct ResourceDetailSheet: View {
 
                     processesCard
 
-                    Text("Sampled every 5 seconds. CPU is relative to one core. Network values are TCP receive/send rates from per-socket counters.")
+                    Text("Sampled every 5 seconds. CPU is relative to one core. Network values for services and apps are TCP receive/send rates; sandbox values come from the VMM network namespace.")
                         .font(.caption2)
                         .foregroundStyle(Theme.textMuted)
                         .frame(maxWidth: .infinity, alignment: .leading)

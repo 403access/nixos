@@ -129,7 +129,7 @@ export function getResourceHistory(
   serverUrl: string,
   token: string,
   params: {
-    kind: "services" | "apps";
+    kind: "services" | "apps" | "sandboxes";
     minutes: number;
     metric: ResourceHistoryMetric;
     top?: number;

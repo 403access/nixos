@@ -43,7 +43,8 @@ panel to the internet.
 - **Services** — search and filter systemd units grouped by role with technology
   tags, start/stop/restart, enable/disable at boot, and read journal logs.
 - **Resources** — CPU, memory, disk and network I/O attribution for services,
-  apps and processes, with time-series charts and per-consumer detail.
+  apps, agent sandboxes and processes, with time-series charts and
+  per-consumer detail.
 - **Logs** — structured journal entries with severity, search and metadata.
 - **Themes** — desktop profile and GTK theme gallery with screenshots and
   one-click apply.

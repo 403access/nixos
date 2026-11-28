@@ -180,6 +180,7 @@ export interface ResourceProcess {
   command: string;
   unit: string;
   kind: string;
+  sandbox?: string | null;
   cpu_percent: number;
   memory_bytes: number;
   read_bps: number;
@@ -201,6 +202,7 @@ export interface ResourceUsage {
   total_network_tx_bps: number;
   services: ResourceEntry[];
   apps: ResourceEntry[];
+  sandboxes?: ResourceEntry[];
   processes: ResourceProcess[];
 }
 
