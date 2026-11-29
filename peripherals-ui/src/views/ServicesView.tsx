@@ -194,7 +194,7 @@ export default function ServicesView() {
   }
 
   return (
-    <div className="view-stack">
+    <div className="view-stack services-view">
       {error ? <ErrorBanner message={error} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
 
@@ -238,29 +238,31 @@ export default function ServicesView() {
         <span className="toolbar-count">{filtered.length} shown</span>
       </div>
 
-      {loading.services && services.length === 0 ? (
-        <Spinner label="Loading services…" />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          icon="⚙"
-          title={services.length === 0 ? "No services loaded" : "No matching services"}
-          description={
-            services.length === 0
-              ? "Check the connection or refresh."
-              : "Change the search, group or status filter."
-          }
-        />
-      ) : (
-        grouped.map(({ group, items }) => (
-          <section className="service-group" key={group}>
-            <div className="service-group-head">
-              <h2>{group}</h2>
-              <span className="service-group-count">{items.length}</span>
-            </div>
-            <div className="list service-list">{items.map(renderCard)}</div>
-          </section>
-        ))
-      )}
+      <div className="services-scroll">
+        {loading.services && services.length === 0 ? (
+          <Spinner label="Loading services…" />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon="⚙"
+            title={services.length === 0 ? "No services loaded" : "No matching services"}
+            description={
+              services.length === 0
+                ? "Check the connection or refresh."
+                : "Change the search, group or status filter."
+            }
+          />
+        ) : (
+          grouped.map(({ group, items }) => (
+            <section className="service-group" key={group}>
+              <div className="service-group-head">
+                <h2>{group}</h2>
+                <span className="service-group-count">{items.length}</span>
+              </div>
+              <div className="list service-list">{items.map(renderCard)}</div>
+            </section>
+          ))
+        )}
+      </div>
 
       {selectedService ? (
         <Modal title={shortUnit(selectedService.unit)} onClose={() => setSelected(null)} wide>

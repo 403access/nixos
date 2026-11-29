@@ -1360,6 +1360,46 @@ code {
   gap: 10px;
 }
 
+.services-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+}
+
+@media (min-width: 981px) {
+  .main.services-main {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .main.services-main .topbar {
+    flex: none;
+    margin-bottom: 16px;
+  }
+
+  .main.services-main .services-view {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    gap: 14px;
+  }
+
+  .main.services-main .services-view > .banner,
+  .main.services-main .services-view > .toolbar-row {
+    flex: none;
+  }
+
+  .main.services-main .services-scroll {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+}
+
 .service-group-head {
   display: flex;
   align-items: baseline;
