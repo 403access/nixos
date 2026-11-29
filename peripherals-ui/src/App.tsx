@@ -188,7 +188,7 @@ function Shell() {
       </aside>
 
       <PanelHost>
-        <main className="main">
+        <main className={`main${tab === "resources" ? " resources-main" : ""}`}>
         <header className="topbar">
           <div>
             <h1>{active.label}</h1>

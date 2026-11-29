@@ -493,7 +493,7 @@ export default function ResourcesView() {
       ) : (
         <>
           <div className="resources-layout">
-            <div className="resources-column">
+            <div className="resources-column resources-left">
               <div className="metric-grid resource-summary">
                 <MetricTile
                   label="CPU"
@@ -641,7 +641,7 @@ export default function ResourcesView() {
                 </p>
               </Card>
             </div>
-            <div className="resources-column">
+            <div className="resources-column resources-right">
               <div className="toolbar-row">
                 <div className="resource-tabs" role="group" aria-label="Entity">
                   {(

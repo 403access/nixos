@@ -2401,7 +2401,120 @@ code {
   .resources-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(920px, 1.15fr);
-    align-items: start;
+    align-items: stretch;
+  }
+
+  .main.resources-main {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .main.resources-main .topbar {
+    flex: none;
+    margin-bottom: 14px;
+  }
+
+  .main.resources-main .resources-view {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 0;
+    overflow: hidden;
+  }
+
+  .main.resources-main .resources-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .main.resources-main .resources-column {
+    min-height: 0;
+  }
+
+  .main.resources-main .resources-left {
+    gap: 0;
+    overflow: hidden;
+  }
+
+  .main.resources-main .resources-left > * + * {
+    margin-top: -1px;
+  }
+
+  .main.resources-main .resources-left > .metric-grid,
+  .main.resources-main .resources-left .core-grid {
+    gap: 0;
+  }
+
+  .main.resources-main .resources-left > .metric-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .main.resources-main .resources-left > .metric-grid .metric,
+  .main.resources-main .resources-left > .card,
+  .main.resources-main .resources-left .core-card {
+    border-radius: 0;
+  }
+
+  .main.resources-main .resources-left > .card {
+    box-shadow: none;
+  }
+
+  .main.resources-main .resources-left > .metric-grid,
+  .main.resources-main .resources-left > .card:not(:last-of-type) {
+    flex: 0 0 auto;
+  }
+
+  .main.resources-main .resources-left > .card:last-of-type {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .main.resources-main .resources-left > .card:last-of-type .card-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .main.resources-main .resources-left > .card:last-of-type .chart {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .main.resources-main .resources-left > .card:last-of-type .chart-svg {
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .main.resources-main .resources-left .metric {
+    padding: 12px 14px;
+  }
+
+  .main.resources-main .resources-left .card-head {
+    padding: 14px 18px 0;
+  }
+
+  .main.resources-main .resources-left .card-body {
+    padding: 14px 18px 16px;
+  }
+
+  .main.resources-main .resources-right {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+
+  .main.resources-main .resources-right > * {
+    flex: 0 0 auto;
+  }
+
+  .main.resources-main .footer {
+    flex: none;
+    margin-top: 10px;
+    padding-top: 8px;
   }
 }
 
