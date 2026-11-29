@@ -2389,6 +2389,64 @@ code {
   white-space: nowrap;
 }
 
+.resource-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.resource-tag {
+  padding: 1px 7px;
+  border: 1px solid rgba(90, 169, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(90, 169, 255, 0.08);
+  color: #a9c8ef;
+  cursor: pointer;
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  line-height: 1.7;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.resource-tag:hover {
+  border-color: rgba(90, 169, 255, 0.45);
+  background: rgba(90, 169, 255, 0.16);
+}
+
+.resource-tag.active {
+  border-color: rgba(54, 211, 153, 0.55);
+  background: rgba(54, 211, 153, 0.18);
+  color: var(--good);
+}
+
+.resource-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+  background: rgba(8, 12, 17, 0.55);
+}
+
+.resource-group-head > span:first-child {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.resource-group-count {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
 .resource-number {
   color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

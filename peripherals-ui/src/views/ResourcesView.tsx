@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { LineChart, type ChartSeries } from "../chart";
 import {
@@ -15,6 +15,11 @@ import {
   formatPercent,
   formatPreciseTimestamp,
 } from "../components";
+import {
+  compareCategories,
+  compareTags,
+  resourceTags,
+} from "../resourceTags";
 import { useNixOSControl } from "../store";
 import type {
   ResourceEntry,
@@ -27,6 +32,7 @@ import type {
 
 type Mode = "services" | "apps" | "sandboxes" | "processes";
 type SortKey = "cpu" | "memory" | "read" | "write" | "rx" | "tx";
+type GroupBy = "none" | "category" | "tag";
 type HistoryMetric = ResourceHistoryMetric;
 type HistoryKind = "services" | "apps" | "sandboxes";
 
@@ -59,6 +65,8 @@ interface Row {
   write: number;
   rx: number;
   tx: number;
+  category: string;
+  tags: string[];
 }
 
 function kindTone(kind: string): "good" | "warn" | "bad" | "muted" | "accent" {
@@ -116,21 +124,26 @@ function formatMetric(metric: HistoryMetric, value: number): string {
 
 function rowsFor(usage: ResourceUsage, mode: Mode): Row[] {
   if (mode === "processes") {
-    return usage.processes.map((process) => ({
-      key: `pid-${process.pid}`,
-      name: process.name,
-      kind: process.kind,
-      unit: process.unit,
-      tasks: 0,
-      pid: process.pid,
-      command: process.command,
-      cpu: process.cpu_percent,
-      memory: process.memory_bytes,
-      read: process.read_bps,
-      write: process.write_bps,
-      rx: process.network_rx_bps,
-      tx: process.network_tx_bps,
-    }));
+    return usage.processes.map((process) => {
+      const tags = resourceTags(process);
+      return {
+        key: `pid-${process.pid}`,
+        name: process.name,
+        kind: process.kind,
+        unit: process.unit,
+        tasks: 0,
+        pid: process.pid,
+        command: process.command,
+        cpu: process.cpu_percent,
+        memory: process.memory_bytes,
+        read: process.read_bps,
+        write: process.write_bps,
+        rx: process.network_rx_bps,
+        tx: process.network_tx_bps,
+        category: tags.category,
+        tags: tags.tags,
+      };
+    });
   }
 
   const entries: ResourceEntry[] =
@@ -139,19 +152,41 @@ function rowsFor(usage: ResourceUsage, mode: Mode): Row[] {
       : mode === "sandboxes"
         ? (usage.sandboxes ?? [])
         : usage.apps;
-  return entries.map((entry) => ({
-    key: `${entry.unit}|${entry.name}`,
-    name: entry.name,
-    kind: entry.kind,
-    unit: entry.unit,
-    tasks: entry.tasks,
-    cpu: entry.cpu_percent,
-    memory: entry.memory_bytes,
-    read: entry.read_bps,
-    write: entry.write_bps,
-    rx: entry.network_rx_bps,
-    tx: entry.network_tx_bps,
-  }));
+  return entries.map((entry) => {
+    const tags = resourceTags(entry);
+    return {
+      key: `${entry.unit}|${entry.name}`,
+      name: entry.name,
+      kind: entry.kind,
+      unit: entry.unit,
+      tasks: entry.tasks,
+      cpu: entry.cpu_percent,
+      memory: entry.memory_bytes,
+      read: entry.read_bps,
+      write: entry.write_bps,
+      rx: entry.network_rx_bps,
+      tx: entry.network_tx_bps,
+      category: tags.category,
+      tags: tags.tags,
+    };
+  });
+}
+
+function compareRows(left: Row, right: Row, sort: SortKey): number {
+  switch (sort) {
+    case "memory":
+      return right.memory - left.memory;
+    case "read":
+      return right.read - left.read;
+    case "write":
+      return right.write - left.write;
+    case "rx":
+      return right.rx - left.rx;
+    case "tx":
+      return right.tx - left.tx;
+    default:
+      return right.cpu - left.cpu;
+  }
 }
 
 export default function ResourcesView() {
@@ -160,6 +195,8 @@ export default function ResourcesView() {
   const [mode, setMode] = useState<Mode>("services");
   const [sort, setSort] = useState<SortKey>("cpu");
   const [search, setSearch] = useState("");
+  const [tagFilter, setTagFilter] = useState("all");
+  const [groupBy, setGroupBy] = useState<GroupBy>("category");
   const [selected, setSelected] = useState<Row | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [history, setHistory] = useState<ResourceHistory | null>(null);
@@ -187,6 +224,10 @@ export default function ResourcesView() {
       window.clearInterval(interval);
     };
   }, [fetchResources, refreshTick]);
+
+  useEffect(() => {
+    setTagFilter("all");
+  }, [mode]);
 
   useEffect(() => {
     if (mode === "apps") {
@@ -229,38 +270,86 @@ export default function ResourcesView() {
     fetchResourceHistory,
   ]);
 
-  const rows = useMemo(() => {
-    if (!usage) {
-      return [];
+  const baseRows = useMemo(
+    () => (usage ? rowsFor(usage, mode) : []),
+    [usage, mode],
+  );
+
+  const tagOptions = useMemo(() => {
+    const categories = new Set<string>();
+    const tags = new Set<string>();
+    for (const row of baseRows) {
+      categories.add(row.category);
+      for (const tag of row.tags) {
+        tags.add(tag);
+      }
     }
+    for (const category of categories) {
+      tags.delete(category);
+    }
+    return {
+      categories: [...categories].sort(compareCategories),
+      tags: [...tags].sort(compareTags),
+    };
+  }, [baseRows]);
+
+  const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return rowsFor(usage, mode)
+    return baseRows
       .filter((row) => {
+        if (tagFilter !== "all" && !row.tags.includes(tagFilter)) {
+          return false;
+        }
         if (!query) {
           return true;
         }
-        return [row.name, row.unit, row.command ?? ""]
+        return [row.name, row.unit, row.command ?? "", ...row.tags]
           .join(" ")
           .toLowerCase()
           .includes(query);
       })
-      .sort((left, right) => {
-        switch (sort) {
-          case "memory":
-            return right.memory - left.memory;
-          case "read":
-            return right.read - left.read;
-          case "write":
-            return right.write - left.write;
-          case "rx":
-            return right.rx - left.rx;
-          case "tx":
-            return right.tx - left.tx;
-          default:
-            return right.cpu - left.cpu;
+      .sort((left, right) => compareRows(left, right, sort));
+  }, [baseRows, search, tagFilter, sort]);
+
+  useEffect(() => {
+    if (
+      tagFilter !== "all" &&
+      !tagOptions.categories.includes(tagFilter) &&
+      !tagOptions.tags.includes(tagFilter)
+    ) {
+      setTagFilter("all");
+    }
+  }, [tagFilter, tagOptions]);
+
+  const groups = useMemo(() => {
+    if (groupBy === "none") {
+      return [{ key: "all", label: null as string | null, rows }];
+    }
+
+    const buckets = new Map<string, Row[]>();
+    if (groupBy === "category") {
+      for (const row of rows) {
+        const bucket = buckets.get(row.category) ?? [];
+        bucket.push(row);
+        buckets.set(row.category, bucket);
+      }
+    } else {
+      for (const row of rows) {
+        for (const tag of row.tags) {
+          const bucket = buckets.get(tag) ?? [];
+          bucket.push(row);
+          buckets.set(tag, bucket);
         }
-      });
-  }, [usage, mode, search, sort]);
+      }
+    }
+
+    const labels = [...buckets.keys()].sort(compareTags);
+    return labels.map((label) => ({
+      key: label,
+      label,
+      rows: buckets.get(label) as Row[],
+    }));
+  }, [rows, groupBy]);
 
   const maxRead = Math.max(1, ...rows.map((row) => row.read));
   const maxWrite = Math.max(1, ...rows.map((row) => row.write));
@@ -286,6 +375,87 @@ export default function ResourcesView() {
       formatValue: (value: number) => formatMetric(historyMetric, value),
     };
   }, [history, historyMetric, usage?.memory_total]);
+
+  function renderRow(row: Row, groupKey: string) {
+    return (
+      <div
+        className="resource-row"
+        key={`${groupKey}:${row.key}`}
+        role="button"
+        tabIndex={0}
+        onClick={() => setSelected(row)}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) {
+            return;
+          }
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setSelected(row);
+          }
+        }}
+      >
+        <div className="resource-name">
+          <div>
+            <strong>{row.name}</strong>
+            <StatusBadge text={row.kind} tone={kindTone(row.kind)} />
+          </div>
+          <span className="resource-subline">
+            {mode === "processes" ? row.command : row.unit}
+          </span>
+          <div className="resource-tags">
+            {row.tags.map((tag) => (
+              <button
+                type="button"
+                className={`resource-tag${tagFilter === tag ? " active" : ""}`}
+                key={tag}
+                title={`Filter by ${tag}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setTagFilter(tagFilter === tag ? "all" : tag);
+                }}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
+        </div>
+        <span className="resource-number">
+          {mode === "processes" ? row.pid : row.tasks}
+        </span>
+        <div className="resource-cell">
+          <span>{formatPercent(row.cpu, 1)}</span>
+          <UsageBar fraction={row.cpu / maxCpu} tone="accent" />
+        </div>
+        <div className="resource-cell">
+          <span>{formatBytes(row.memory)}</span>
+          <UsageBar
+            fraction={
+              usage && usage.memory_total > 0
+                ? row.memory / usage.memory_total
+                : 0
+            }
+            tone="accent"
+          />
+        </div>
+        <div className="resource-cell">
+          <span>{formatRate(row.read)}</span>
+          <UsageBar fraction={row.read / maxRead} tone="good" />
+        </div>
+        <div className="resource-cell">
+          <span>{formatRate(row.write)}</span>
+          <UsageBar fraction={row.write / maxWrite} tone="warn" />
+        </div>
+        <div className="resource-cell">
+          <span>{formatRate(row.rx)}</span>
+          <UsageBar fraction={row.rx / maxRx} tone="good" />
+        </div>
+        <div className="resource-cell">
+          <span>{formatRate(row.tx)}</span>
+          <UsageBar fraction={row.tx / maxTx} tone="accent" />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="view-stack">
@@ -412,7 +582,7 @@ export default function ResourcesView() {
           </Card>
 
           <div className="toolbar-row">
-            <div className="resource-tabs" role="group" aria-label="Group by">
+            <div className="resource-tabs" role="group" aria-label="Entity">
               {(
                 [
                   ["services", "Services"],
@@ -436,8 +606,48 @@ export default function ResourcesView() {
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search by name, unit or command"
+              placeholder="Search by name, unit, command or tag"
             />
+            <label className="inline-field">
+              Tag
+              <select
+                className="select"
+                value={tagFilter}
+                onChange={(event) => setTagFilter(event.target.value)}
+              >
+                <option value="all">All tags</option>
+                {tagOptions.categories.length > 0 ? (
+                  <optgroup label="Categories">
+                    {tagOptions.categories.map((tag) => (
+                      <option key={tag} value={tag}>
+                        {tag}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                {tagOptions.tags.length > 0 ? (
+                  <optgroup label="Tags">
+                    {tagOptions.tags.map((tag) => (
+                      <option key={tag} value={tag}>
+                        {tag}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+              </select>
+            </label>
+            <label className="inline-field">
+              Group by
+              <select
+                className="select"
+                value={groupBy}
+                onChange={(event) => setGroupBy(event.target.value as GroupBy)}
+              >
+                <option value="category">Category</option>
+                <option value="tag">Tag</option>
+                <option value="none">None</option>
+              </select>
+            </label>
             <select
               className="select"
               value={sort}
@@ -457,7 +667,10 @@ export default function ResourcesView() {
             >
               Refresh
             </button>
-            <span className="toolbar-count">{rows.length} shown</span>
+            <span className="toolbar-count">
+              {rows.length} shown
+              {groupBy !== "none" ? ` · ${groups.length} groups` : ""}
+            </span>
           </div>
 
           <p className="muted resource-note">
@@ -472,7 +685,7 @@ export default function ResourcesView() {
             <EmptyState
               icon="▥"
               title="No matching resource consumers"
-              description="Change the search, grouping or sort."
+              description="Change the search, tag filter, grouping or sort."
             />
           ) : (
             <div className="resource-table">
@@ -486,67 +699,18 @@ export default function ResourcesView() {
                 <span>Net in/s</span>
                 <span>Net out/s</span>
               </div>
-              {rows.map((row) => (
-                <div
-                  className="resource-row"
-                  key={row.key}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setSelected(row)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      setSelected(row);
-                    }
-                  }}
-                >
-                  <div className="resource-name">
-                    <div>
-                      <strong>{row.name}</strong>
-                      <StatusBadge text={row.kind} tone={kindTone(row.kind)} />
+              {groups.map((group) => (
+                <Fragment key={group.key}>
+                  {group.label ? (
+                    <div className="resource-group-head">
+                      <span>{group.label}</span>
+                      <span className="resource-group-count">
+                        {group.rows.length}
+                      </span>
                     </div>
-                    <span className="resource-subline">
-                      {mode === "processes" ? row.command : row.unit}
-                    </span>
-                  </div>
-                  <span className="resource-number">
-                    {mode === "processes" ? row.pid : row.tasks}
-                  </span>
-                  <div className="resource-cell">
-                    <span>{formatPercent(row.cpu, 1)}</span>
-                    <UsageBar
-                      fraction={row.cpu / maxCpu}
-                      tone="accent"
-                    />
-                  </div>
-                  <div className="resource-cell">
-                    <span>{formatBytes(row.memory)}</span>
-                    <UsageBar
-                      fraction={
-                        usage.memory_total > 0
-                          ? row.memory / usage.memory_total
-                          : 0
-                      }
-                      tone="accent"
-                    />
-                  </div>
-                  <div className="resource-cell">
-                    <span>{formatRate(row.read)}</span>
-                    <UsageBar fraction={row.read / maxRead} tone="good" />
-                  </div>
-                  <div className="resource-cell">
-                    <span>{formatRate(row.write)}</span>
-                    <UsageBar fraction={row.write / maxWrite} tone="warn" />
-                  </div>
-                  <div className="resource-cell">
-                    <span>{formatRate(row.rx)}</span>
-                    <UsageBar fraction={row.rx / maxRx} tone="good" />
-                  </div>
-                  <div className="resource-cell">
-                    <span>{formatRate(row.tx)}</span>
-                    <UsageBar fraction={row.tx / maxTx} tone="accent" />
-                  </div>
-                </div>
+                  ) : null}
+                  {group.rows.map((row) => renderRow(row, group.key))}
+                </Fragment>
               ))}
             </div>
           )}
@@ -665,6 +829,8 @@ function ResourceDetail({
     <Modal title={row.name} onClose={onClose}>
       <div className="detail-grid">
         <InfoRow label="Kind" value={row.kind} />
+        <InfoRow label="Category" value={row.category} />
+        <InfoRow label="Tags" value={row.tags.join(", ") || "—"} />
         <InfoRow label="Unit" value={row.unit} mono />
         {row.pid !== undefined ? (
           <InfoRow label="PID" value={String(row.pid)} />
@@ -731,7 +897,8 @@ function ResourceDetail({
             {processes.map((process) => (
               <div className="history-row" key={process.pid}>
                 <span>
-                  {process.pid} · {process.name}
+                  {process.pid} · {process.name} ·{" "}
+                  {resourceTags(process).category}
                 </span>
                 <strong>
                   {formatPercent(process.cpu_percent, 1)} ·{" "}

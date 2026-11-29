@@ -95,22 +95,26 @@ const DESCRIPTION_HINTS: Array<{ test: RegExp; group: ServiceGroup; tags: string
   { test: /samba|smb/, group: "Storage", tags: ["Samba"] },
 ];
 
-export function serviceMeta(service: ServiceUnit): ServiceMeta {
-  const unit = service.unit.replace(/\.service$/, "");
+export function unitMeta(unit: string, description = ""): ServiceMeta {
+  const stem = unit.replace(/\.service$/, "");
 
   for (const rule of RULES) {
-    if (rule.test.test(unit)) {
+    if (rule.test.test(stem)) {
       return { group: rule.group, tags: rule.tags };
     }
   }
 
-  const description = `${service.unit} ${service.description}`.toLowerCase();
+  const haystack = `${unit} ${description}`.toLowerCase();
   for (const hint of DESCRIPTION_HINTS) {
-    if (hint.test.test(description)) {
+    if (hint.test.test(haystack)) {
       return { group: hint.group, tags: hint.tags };
     }
   }
 
-  const prefix = unit.split(/[-.@]/)[0];
+  const prefix = stem.split(/[-.@]/)[0];
   return { group: "Other", tags: [prefix || "service"] };
+}
+
+export function serviceMeta(service: ServiceUnit): ServiceMeta {
+  return unitMeta(service.unit, service.description);
 }
