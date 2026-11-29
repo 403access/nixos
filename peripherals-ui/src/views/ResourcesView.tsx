@@ -492,288 +492,293 @@ export default function ResourcesView() {
         <Spinner label="Sampling resource usage…" />
       ) : (
         <>
-          <div className="metric-grid resource-summary">
-            <MetricTile
-              label="CPU"
-              value={formatCoreCount(cpuTotal)}
-              caption={`${formatPercent(cpuTotal, 1)} raw · ${formatPercent(
-                usage.cpu_count > 0 ? cpuTotal / usage.cpu_count : 0,
-                1,
-              )} across ${usage.cpu_count} cores`}
-            />
-            <MetricTile
-              label="Process memory"
-              value={formatBytes(usage.total_memory_bytes)}
-              caption={`of ${formatBytes(usage.memory_total)}`}
-              progress={
-                usage.memory_total > 0
-                  ? usage.total_memory_bytes / usage.memory_total
-                  : 0
-              }
-              tone="accent"
-            />
-            <MetricTile
-              label="Disk read"
-              value={formatRate(usage.total_read_bps)}
-              caption={`${usage.processes.length} processes sampled`}
-            />
-            <MetricTile
-              label="Disk write"
-              value={formatRate(usage.total_write_bps)}
-              caption={`updated ${formatPreciseTimestamp(usage.at)}`}
-            />
-            <MetricTile
-              label="Network in"
-              value={formatRate(usage.total_network_rx_bps)}
-              caption="TCP received"
-              tone="accent"
-            />
-            <MetricTile
-              label="Network out"
-              value={formatRate(usage.total_network_tx_bps)}
-              caption="TCP sent"
-            />
-          </div>
-
-          {usage.cores && usage.cores.length > 0 ? (
-            <Card
-              title="CPU cores"
-              subtitle={`${formatCoreCount(cpuTotal)} busy · 100% means one fully busy core`}
-            >
-              <div className="core-grid">
-                {usage.cores.map((core) => {
-                  const tone = coreTone(core.usage_percent);
-                  return (
-                    <div className={`core-card core-${tone}`} key={core.id}>
-                      <div className="core-head">
-                        <span>CPU {core.id}</span>
-                        <strong>{formatPercent(core.usage_percent, 0)}</strong>
-                      </div>
-                      <UsageBar
-                        fraction={core.usage_percent / 100}
-                        tone={tone}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          ) : null}
-
-          <Card
-            title="Usage over time"
-            subtitle="Five-second samples, kept for up to one hour"
-          >
-            <div className="resource-history-controls">
-              <div className="resource-tabs" role="group" aria-label="History entity">
-                {(
-                  [
-                    ["services", "Services"],
-                    ["apps", "Apps"],
-                    ["sandboxes", "Sandboxes"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={`button tiny${historyKind === value ? " primary" : " ghost"}`}
-                    onClick={() => setHistoryKind(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <label className="inline-field">
-                Metric
-                <select
-                  className="select"
-                  value={historyMetric}
-                  onChange={(event) =>
-                    setHistoryMetric(event.target.value as HistoryMetric)
+          <div className="resources-layout">
+            <div className="resources-column">
+              <div className="metric-grid resource-summary">
+                <MetricTile
+                  label="CPU"
+                  value={formatCoreCount(cpuTotal)}
+                  caption={`${formatPercent(cpuTotal, 1)} raw · ${formatPercent(
+                    usage.cpu_count > 0 ? cpuTotal / usage.cpu_count : 0,
+                    1,
+                  )} across ${usage.cpu_count} cores`}
+                />
+                <MetricTile
+                  label="Process memory"
+                  value={formatBytes(usage.total_memory_bytes)}
+                  caption={`of ${formatBytes(usage.memory_total)}`}
+                  progress={
+                    usage.memory_total > 0
+                      ? usage.total_memory_bytes / usage.memory_total
+                      : 0
                   }
+                  tone="accent"
+                />
+                <MetricTile
+                  label="Disk read"
+                  value={formatRate(usage.total_read_bps)}
+                  caption={`${usage.processes.length} processes sampled`}
+                />
+                <MetricTile
+                  label="Disk write"
+                  value={formatRate(usage.total_write_bps)}
+                  caption={`updated ${formatPreciseTimestamp(usage.at)}`}
+                />
+                <MetricTile
+                  label="Network in"
+                  value={formatRate(usage.total_network_rx_bps)}
+                  caption="TCP received"
+                  tone="accent"
+                />
+                <MetricTile
+                  label="Network out"
+                  value={formatRate(usage.total_network_tx_bps)}
+                  caption="TCP sent"
+                />
+              </div>
+
+              {usage.cores && usage.cores.length > 0 ? (
+                <Card
+                  title="CPU cores"
+                  subtitle={`${formatCoreCount(cpuTotal)} busy · 100% means one fully busy core`}
                 >
-                  <option value="cpu">CPU</option>
-                  <option value="memory">Memory</option>
-                  <option value="read">Disk read</option>
-                  <option value="write">Disk write</option>
-                  <option value="rx">Network in</option>
-                  <option value="tx">Network out</option>
-                </select>
-              </label>
-              <label className="inline-field">
-                Range
+                  <div className="core-grid">
+                    {usage.cores.map((core) => {
+                      const tone = coreTone(core.usage_percent);
+                      return (
+                        <div className={`core-card core-${tone}`} key={core.id}>
+                          <div className="core-head">
+                            <span>CPU {core.id}</span>
+                            <strong>{formatPercent(core.usage_percent, 0)}</strong>
+                          </div>
+                          <UsageBar
+                            fraction={core.usage_percent / 100}
+                            tone={tone}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </Card>
+              ) : null}
+
+              <Card
+                title="Usage over time"
+                subtitle="Five-second samples, kept for up to one hour"
+              >
+                <div className="resource-history-controls">
+                  <div className="resource-tabs" role="group" aria-label="History entity">
+                    {(
+                      [
+                        ["services", "Services"],
+                        ["apps", "Apps"],
+                        ["sandboxes", "Sandboxes"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={`button tiny${historyKind === value ? " primary" : " ghost"}`}
+                        onClick={() => setHistoryKind(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="inline-field">
+                    Metric
+                    <select
+                      className="select"
+                      value={historyMetric}
+                      onChange={(event) =>
+                        setHistoryMetric(event.target.value as HistoryMetric)
+                      }
+                    >
+                      <option value="cpu">CPU</option>
+                      <option value="memory">Memory</option>
+                      <option value="read">Disk read</option>
+                      <option value="write">Disk write</option>
+                      <option value="rx">Network in</option>
+                      <option value="tx">Network out</option>
+                    </select>
+                  </label>
+                  <label className="inline-field">
+                    Range
+                    <select
+                      className="select"
+                      value={historyMinutes}
+                      onChange={(event) => setHistoryMinutes(Number(event.target.value))}
+                    >
+                      <option value={5}>5 minutes</option>
+                      <option value={15}>15 minutes</option>
+                      <option value={30}>30 minutes</option>
+                      <option value={60}>60 minutes</option>
+                    </select>
+                  </label>
+                </div>
+
+                {historyChart && historyChart.series.length > 0 ? (
+                  <LineChart
+                    series={historyChart.series}
+                    labels={historyChart.labels}
+                    min={historyChart.min}
+                    max={historyChart.max}
+                    formatValue={historyChart.formatValue}
+                    ariaLabel={`${historyKind} ${historyMetric} history`}
+                  />
+                ) : (
+                  <p className="muted">
+                    Collecting history… The server samples every 5 seconds.
+                  </p>
+                )}
+
+                <p className="muted resource-note">
+                  Top {historyKind} by {historyMetric}
+                  {historyMetric === "cpu"
+                    ? `; 100% = one busy core and ${usage.cpu_count * 100}% = all ${usage.cpu_count} cores`
+                    : ""}
+                  . Click a row below for that entity's own timeline.
+                </p>
+              </Card>
+            </div>
+            <div className="resources-column">
+              <div className="toolbar-row">
+                <div className="resource-tabs" role="group" aria-label="Entity">
+                  {(
+                    [
+                      ["services", "Services"],
+                      ["apps", "Apps"],
+                      ["sandboxes", "Sandboxes"],
+                      ["processes", "Processes"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`button tiny${mode === value ? " primary" : " ghost"}`}
+                      onClick={() => setMode(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  className="search-input"
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search by name, unit, command or tag"
+                />
+                <label className="inline-field">
+                  Tag
+                  <select
+                    className="select"
+                    value={tagFilter}
+                    onChange={(event) => setTagFilter(event.target.value)}
+                  >
+                    <option value="all">All tags</option>
+                    {tagOptions.categories.length > 0 ? (
+                      <optgroup label="Categories">
+                        {tagOptions.categories.map((tag) => (
+                          <option key={tag} value={tag}>
+                            {tag}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                    {tagOptions.tags.length > 0 ? (
+                      <optgroup label="Tags">
+                        {tagOptions.tags.map((tag) => (
+                          <option key={tag} value={tag}>
+                            {tag}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                  </select>
+                </label>
+                <label className="inline-field">
+                  Group by
+                  <select
+                    className="select"
+                    value={groupBy}
+                    onChange={(event) => setGroupBy(event.target.value as GroupBy)}
+                  >
+                    <option value="category">Category</option>
+                    <option value="tag">Tag</option>
+                    <option value="none">None</option>
+                  </select>
+                </label>
                 <select
                   className="select"
-                  value={historyMinutes}
-                  onChange={(event) => setHistoryMinutes(Number(event.target.value))}
+                  value={sort}
+                  onChange={(event) => setSort(event.target.value as SortKey)}
                 >
-                  <option value={5}>5 minutes</option>
-                  <option value={15}>15 minutes</option>
-                  <option value={30}>30 minutes</option>
-                  <option value={60}>60 minutes</option>
+                  <option value="cpu">Sort by CPU</option>
+                  <option value="memory">Sort by memory</option>
+                  <option value="read">Sort by disk read</option>
+                  <option value="write">Sort by disk write</option>
+                  <option value="rx">Sort by network in</option>
+                  <option value="tx">Sort by network out</option>
                 </select>
-              </label>
-            </div>
-
-            {historyChart && historyChart.series.length > 0 ? (
-              <LineChart
-                series={historyChart.series}
-                labels={historyChart.labels}
-                min={historyChart.min}
-                max={historyChart.max}
-                formatValue={historyChart.formatValue}
-                ariaLabel={`${historyKind} ${historyMetric} history`}
-              />
-            ) : (
-              <p className="muted">
-                Collecting history… The server samples every 5 seconds.
-              </p>
-            )}
-
-            <p className="muted resource-note">
-              Top {historyKind} by {historyMetric}
-              {historyMetric === "cpu"
-                ? `; 100% = one busy core and ${usage.cpu_count * 100}% = all ${usage.cpu_count} cores`
-                : ""}
-              . Click a row below for that entity's own timeline.
-            </p>
-          </Card>
-
-          <div className="toolbar-row">
-            <div className="resource-tabs" role="group" aria-label="Entity">
-              {(
-                [
-                  ["services", "Services"],
-                  ["apps", "Apps"],
-                  ["sandboxes", "Sandboxes"],
-                  ["processes", "Processes"],
-                ] as const
-              ).map(([value, label]) => (
                 <button
-                  key={value}
                   type="button"
-                  className={`button tiny${mode === value ? " primary" : " ghost"}`}
-                  onClick={() => setMode(value)}
+                  className="button ghost"
+                  onClick={() => setRefreshTick((value) => value + 1)}
                 >
-                  {label}
+                  Refresh
                 </button>
-              ))}
-            </div>
-            <input
-              className="search-input"
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search by name, unit, command or tag"
-            />
-            <label className="inline-field">
-              Tag
-              <select
-                className="select"
-                value={tagFilter}
-                onChange={(event) => setTagFilter(event.target.value)}
-              >
-                <option value="all">All tags</option>
-                {tagOptions.categories.length > 0 ? (
-                  <optgroup label="Categories">
-                    {tagOptions.categories.map((tag) => (
-                      <option key={tag} value={tag}>
-                        {tag}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-                {tagOptions.tags.length > 0 ? (
-                  <optgroup label="Tags">
-                    {tagOptions.tags.map((tag) => (
-                      <option key={tag} value={tag}>
-                        {tag}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-              </select>
-            </label>
-            <label className="inline-field">
-              Group by
-              <select
-                className="select"
-                value={groupBy}
-                onChange={(event) => setGroupBy(event.target.value as GroupBy)}
-              >
-                <option value="category">Category</option>
-                <option value="tag">Tag</option>
-                <option value="none">None</option>
-              </select>
-            </label>
-            <select
-              className="select"
-              value={sort}
-              onChange={(event) => setSort(event.target.value as SortKey)}
-            >
-              <option value="cpu">Sort by CPU</option>
-              <option value="memory">Sort by memory</option>
-              <option value="read">Sort by disk read</option>
-              <option value="write">Sort by disk write</option>
-              <option value="rx">Sort by network in</option>
-              <option value="tx">Sort by network out</option>
-            </select>
-            <button
-              type="button"
-              className="button ghost"
-              onClick={() => setRefreshTick((value) => value + 1)}
-            >
-              Refresh
-            </button>
-            <span className="toolbar-count">
-              {rows.length} shown
-              {groupBy !== "none" ? ` · ${groups.length} groups` : ""}
-            </span>
-          </div>
-
-          <p className="muted resource-note">
-            CPU is summed per core: 100% is one fully busy core, so values above
-            100% are shown as core-equivalents (for example 4.01 cores = 401%).
-            Bars show each row's share of all {usage.cpu_count} cores. Memory is
-            resident memory (RSS) summed per process. Disk values are actual
-            block I/O. Network values for services and apps are TCP
-            receive/send rates derived from per-socket counters; sandbox values
-            come from the VMM network namespace. UDP traffic is not counted.
-          </p>
-
-          {rows.length === 0 ? (
-            <EmptyState
-              icon="▥"
-              title="No matching resource consumers"
-              description="Change the search, tag filter, grouping or sort."
-            />
-          ) : (
-            <div className="resource-table">
-              <div className="resource-head">
-                <span>Name</span>
-                <span>{mode === "processes" ? "PID" : "Tasks"}</span>
-                <span>CPU</span>
-                <span>Memory</span>
-                <span>Read/s</span>
-                <span>Write/s</span>
-                <span>Net in/s</span>
-                <span>Net out/s</span>
+                <span className="toolbar-count">
+                  {rows.length} shown
+                  {groupBy !== "none" ? ` · ${groups.length} groups` : ""}
+                </span>
               </div>
-              {groups.map((group) => (
-                <Fragment key={group.key}>
-                  {group.label ? (
-                    <div className="resource-group-head">
-                      <span>{group.label}</span>
-                      <span className="resource-group-count">
-                        {group.rows.length}
-                      </span>
-                    </div>
-                  ) : null}
-                  {group.rows.map((row) => renderRow(row, group.key))}
-                </Fragment>
-              ))}
+
+              <p className="muted resource-note">
+                CPU is summed per core: 100% is one fully busy core, so values above
+                100% are shown as core-equivalents (for example 4.01 cores = 401%).
+                Bars show each row's share of all {usage.cpu_count} cores. Memory is
+                resident memory (RSS) summed per process. Disk values are actual
+                block I/O. Network values for services and apps are TCP
+                receive/send rates derived from per-socket counters; sandbox values
+                come from the VMM network namespace. UDP traffic is not counted.
+              </p>
+
+              {rows.length === 0 ? (
+                <EmptyState
+                  icon="▥"
+                  title="No matching resource consumers"
+                  description="Change the search, tag filter, grouping or sort."
+                />
+              ) : (
+                <div className="resource-table">
+                  <div className="resource-head">
+                    <span>Name</span>
+                    <span>{mode === "processes" ? "PID" : "Tasks"}</span>
+                    <span>CPU</span>
+                    <span>Memory</span>
+                    <span>Read/s</span>
+                    <span>Write/s</span>
+                    <span>Net in/s</span>
+                    <span>Net out/s</span>
+                  </div>
+                  {groups.map((group) => (
+                    <Fragment key={group.key}>
+                      {group.label ? (
+                        <div className="resource-group-head">
+                          <span>{group.label}</span>
+                          <span className="resource-group-count">
+                            {group.rows.length}
+                          </span>
+                        </div>
+                      ) : null}
+                      {group.rows.map((row) => renderRow(row, group.key))}
+                    </Fragment>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </>
       )}
 
