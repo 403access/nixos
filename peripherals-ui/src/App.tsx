@@ -231,9 +231,6 @@ function Shell() {
           <SettingsView onConnected={() => setTab("dashboard")} />
         ) : null}
 
-        <footer className="footer">
-          {store.serverVersion ? <span>v{store.serverVersion}</span> : null}
-        </footer>
         </main>
       </PanelHost>
     </div>

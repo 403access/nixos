@@ -661,17 +661,6 @@ code {
   }
 }
 
-.footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 16px;
-  margin-top: 36px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 11px;
-}
-
 @media (max-width: 720px) {
   .app {
     width: min(100% - 24px, 1160px);
@@ -695,11 +684,6 @@ code {
 
   .toggle {
     margin-left: 0;
-  }
-
-  .footer {
-    flex-direction: column;
-    gap: 6px;
   }
 }
 
@@ -893,7 +877,6 @@ code {
 
 .main > .topbar,
 .main > .view-stack,
-.main > .footer,
 .main > .settings-view {
   width: 100%;
 }
@@ -2509,12 +2492,6 @@ code {
 
   .main.resources-main .resources-right > * {
     flex: 0 0 auto;
-  }
-
-  .main.resources-main .footer {
-    flex: none;
-    margin-top: 10px;
-    padding-top: 8px;
   }
 }
 
