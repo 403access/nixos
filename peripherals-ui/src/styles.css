@@ -663,7 +663,7 @@ code {
 
 .footer {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
   margin-top: 36px;
   padding-top: 18px;

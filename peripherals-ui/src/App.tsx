@@ -232,7 +232,6 @@ function Shell() {
         ) : null}
 
         <footer className="footer">
-          <span>Read-only receiver probe · token-protected API</span>
           {store.serverVersion ? <span>v{store.serverVersion}</span> : null}
         </footer>
         </main>
