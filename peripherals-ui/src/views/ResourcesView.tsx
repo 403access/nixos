@@ -88,6 +88,27 @@ function formatRate(value: number): string {
   return `${formatBytes(value)}/s`;
 }
 
+function formatCoreCount(value: number): string {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+  return `${(value / 100).toFixed(2)} cores`;
+}
+
+function formatCpu(value: number): string {
+  return value >= 100 ? formatCoreCount(value) : formatPercent(value, 1);
+}
+
+function coreTone(value: number): "good" | "warn" | "bad" | "muted" | "accent" {
+  if (value >= 85) {
+    return "bad";
+  }
+  if (value >= 60) {
+    return "warn";
+  }
+  return value >= 1 ? "accent" : "muted";
+}
+
 function metricValue(
   point: ResourceSeriesPoint,
   metric: HistoryMetric,
@@ -355,7 +376,11 @@ export default function ResourcesView() {
   const maxWrite = Math.max(1, ...rows.map((row) => row.write));
   const maxRx = Math.max(1, ...rows.map((row) => row.rx));
   const maxTx = Math.max(1, ...rows.map((row) => row.tx));
-  const maxCpu = Math.max(100, ...rows.map((row) => row.cpu));
+  const cpuTotal =
+    usage && usage.cores && usage.cores.length > 0
+      ? usage.cores.reduce((sum, core) => sum + core.usage_percent, 0)
+      : (usage?.total_cpu_percent ?? 0);
+  const cpuCapacity = Math.max(100, (usage?.cpu_count ?? 1) * 100);
 
   const historyChart = useMemo(() => {
     if (!history) {
@@ -423,8 +448,10 @@ export default function ResourcesView() {
           {mode === "processes" ? row.pid : row.tasks}
         </span>
         <div className="resource-cell">
-          <span>{formatPercent(row.cpu, 1)}</span>
-          <UsageBar fraction={row.cpu / maxCpu} tone="accent" />
+          <span title={`${formatPercent(row.cpu, 1)} of one core`}>
+            {formatCpu(row.cpu)}
+          </span>
+          <UsageBar fraction={row.cpu / cpuCapacity} tone="accent" />
         </div>
         <div className="resource-cell">
           <span>{formatBytes(row.memory)}</span>
@@ -468,8 +495,11 @@ export default function ResourcesView() {
           <div className="metric-grid resource-summary">
             <MetricTile
               label="CPU"
-              value={formatPercent(usage.total_cpu_percent, 1)}
-              caption={`${(usage.total_cpu_percent / 100).toFixed(2)} of ${usage.cpu_count} cores`}
+              value={formatCoreCount(cpuTotal)}
+              caption={`${formatPercent(cpuTotal, 1)} raw · ${formatPercent(
+                usage.cpu_count > 0 ? cpuTotal / usage.cpu_count : 0,
+                1,
+              )} across ${usage.cpu_count} cores`}
             />
             <MetricTile
               label="Process memory"
@@ -504,6 +534,31 @@ export default function ResourcesView() {
               caption="TCP sent"
             />
           </div>
+
+          {usage.cores && usage.cores.length > 0 ? (
+            <Card
+              title="CPU cores"
+              subtitle={`${formatCoreCount(cpuTotal)} busy · 100% means one fully busy core`}
+            >
+              <div className="core-grid">
+                {usage.cores.map((core) => {
+                  const tone = coreTone(core.usage_percent);
+                  return (
+                    <div className={`core-card core-${tone}`} key={core.id}>
+                      <div className="core-head">
+                        <span>CPU {core.id}</span>
+                        <strong>{formatPercent(core.usage_percent, 0)}</strong>
+                      </div>
+                      <UsageBar
+                        fraction={core.usage_percent / 100}
+                        tone={tone}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          ) : null}
 
           <Card
             title="Usage over time"
@@ -576,8 +631,11 @@ export default function ResourcesView() {
             )}
 
             <p className="muted resource-note">
-              Top {historyKind} by {historyMetric}; click a row below for that
-              entity's own timeline.
+              Top {historyKind} by {historyMetric}
+              {historyMetric === "cpu"
+                ? `; 100% = one busy core and ${usage.cpu_count * 100}% = all ${usage.cpu_count} cores`
+                : ""}
+              . Click a row below for that entity's own timeline.
             </p>
           </Card>
 
@@ -674,11 +732,13 @@ export default function ResourcesView() {
           </div>
 
           <p className="muted resource-note">
-            CPU is relative to one core and can exceed 100% when a process uses
-            several cores. Memory is resident memory (RSS) summed per process.
-            Disk values are actual block I/O. Network values for services and apps are TCP receive/send rates derived
-            from per-socket counters; sandbox values come from the VMM network
-            namespace. UDP traffic is not counted.
+            CPU is summed per core: 100% is one fully busy core, so values above
+            100% are shown as core-equivalents (for example 4.01 cores = 401%).
+            Bars show each row's share of all {usage.cpu_count} cores. Memory is
+            resident memory (RSS) summed per process. Disk values are actual
+            block I/O. Network values for services and apps are TCP
+            receive/send rates derived from per-socket counters; sandbox values
+            come from the VMM network namespace. UDP traffic is not counted.
           </p>
 
           {rows.length === 0 ? (
@@ -838,6 +898,7 @@ function ResourceDetail({
           <InfoRow label="Tasks" value={String(row.tasks)} />
         )}
         <InfoRow label="CPU" value={formatPercent(row.cpu, 1)} />
+        <InfoRow label="Core equivalents" value={formatCoreCount(row.cpu)} />
         <InfoRow label="Memory" value={formatBytes(row.memory)} />
         <InfoRow label="Disk read" value={formatRate(row.read)} />
         <InfoRow label="Disk write" value={formatRate(row.write)} />
@@ -911,7 +972,8 @@ function ResourceDetail({
       ) : null}
 
       <p className="muted session-note">
-        Sampled every 5 seconds. CPU is relative to one core.
+        Sampled every 5 seconds. CPU is summed per core: 100% means one fully
+        busy core.
       </p>
     </Modal>
   );

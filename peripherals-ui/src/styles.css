@@ -2447,6 +2447,62 @@ code {
   font-size: 9px;
 }
 
+.core-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.core-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: 12px;
+  background: rgba(8, 12, 17, 0.45);
+}
+
+.core-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.core-head span {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.core-head strong {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.core-card.core-warn {
+  border-color: rgba(251, 191, 36, 0.28);
+}
+
+.core-card.core-bad {
+  border-color: rgba(255, 107, 107, 0.32);
+}
+
+.core-card.core-warn .core-head strong {
+  color: var(--warn);
+}
+
+.core-card.core-bad .core-head strong {
+  color: var(--bad);
+}
+
+.core-card.core-muted .core-head strong {
+  color: var(--muted);
+}
+
 .resource-number {
   color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

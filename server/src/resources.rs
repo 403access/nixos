@@ -8,6 +8,8 @@ use chrono::{SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::{CommandRunner, RealCommandRunner};
+use crate::system::cpu::parse_cpu_core_times;
+use crate::util::round1;
 
 pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
 const CLOCK_TICKS: f64 = 100.0;
@@ -52,6 +54,14 @@ pub struct ProcessEntry {
     pub network_tx_bps: f64,
 }
 
+/// Utilisation for one logical CPU, sampled from `/proc/stat`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct CoreUsage {
+    /// Zero-based logical CPU number (`cpu0` is `0`).
+    pub id: usize,
+    pub usage_percent: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct ResourceUsage {
     pub at: String,
@@ -68,6 +78,7 @@ pub struct ResourceUsage {
     pub apps: Vec<ResourceEntry>,
     pub sandboxes: Vec<ResourceEntry>,
     pub processes: Vec<ProcessEntry>,
+    pub cores: Vec<CoreUsage>,
 }
 
 pub trait ResourceProbe: Send + Sync {
@@ -153,6 +164,7 @@ struct RawSocket {
 struct Inner {
     previous: HashMap<i32, Counters>,
     sockets: HashMap<String, SocketCounters>,
+    core_times: HashMap<usize, (u64, u64)>,
     sampled_at: Option<Instant>,
     snapshot: Option<ResourceUsage>,
     history: std::collections::VecDeque<HistorySample>,
@@ -184,8 +196,10 @@ impl ResourceMonitor {
             return None;
         }
         let sockets = read_sockets();
+        let core_times = read_cpu_core_times();
 
         let mut inner = self.inner.lock().expect("resource monitor poisoned");
+        let cores = core_usage(&core_times, &mut inner.core_times);
         let elapsed_secs = inner
             .sampled_at
             .map(|previous| started.duration_since(previous).as_secs_f64())
@@ -282,6 +296,7 @@ impl ResourceMonitor {
             cpu_count,
             memory_total,
             (elapsed_secs * 1000.0) as u64,
+            cores,
         );
         inner.history.push_back(HistorySample {
             at: usage.at.clone(),
@@ -806,11 +821,54 @@ fn read_memory_total() -> i64 {
         .unwrap_or(0)
 }
 
+fn read_cpu_core_times() -> Vec<(usize, u64, u64)> {
+    fs::read_to_string("/proc/stat")
+        .map(|contents| parse_cpu_core_times(&contents))
+        .unwrap_or_default()
+}
+
+/// Turn cumulative per-core counters into utilisation percentages for the
+/// elapsed sample window. Cores that appear for the first time start at zero;
+/// a counter reset or hotplug never produces a spike.
+fn core_usage(
+    current: &[(usize, u64, u64)],
+    previous: &mut HashMap<usize, (u64, u64)>,
+) -> Vec<CoreUsage> {
+    let mut result = Vec::with_capacity(current.len());
+    let mut next = HashMap::with_capacity(current.len());
+    for (id, total, idle) in current {
+        let usage_percent = previous
+            .get(id)
+            .map(|(old_total, old_idle)| {
+                let delta_total = total.saturating_sub(*old_total);
+                let delta_idle = idle.saturating_sub(*old_idle);
+                if delta_total == 0 {
+                    0.0
+                } else {
+                    round1(
+                        (100.0 * delta_total.saturating_sub(delta_idle) as f64
+                            / delta_total as f64)
+                            .clamp(0.0, 100.0),
+                    )
+                }
+            })
+            .unwrap_or(0.0);
+        result.push(CoreUsage {
+            id: *id,
+            usage_percent,
+        });
+        next.insert(*id, (*total, *idle));
+    }
+    *previous = next;
+    result
+}
+
 fn build_usage(
     processes: Vec<ProcessEntry>,
     cpu_count: usize,
     memory_total: i64,
     interval_ms: u64,
+    cores: Vec<CoreUsage>,
 ) -> ResourceUsage {
     let total_cpu_percent = processes.iter().map(|process| process.cpu_percent).sum();
     let total_memory_bytes = processes.iter().map(|process| process.memory_bytes).sum();
@@ -901,6 +959,7 @@ fn build_usage(
         apps,
         sandboxes,
         processes,
+        cores,
     }
 }
 
@@ -1251,6 +1310,19 @@ mod tests {
         assert_eq!(parse_netdev(contents), (1000, 2000));
     }
 
+    #[test]
+    fn computes_per_core_usage_from_deltas() {
+        let mut previous = HashMap::new();
+        let first = core_usage(&[(0, 100, 50), (1, 100, 100)], &mut previous);
+        assert_eq!(first[0].usage_percent, 0.0);
+        assert_eq!(first[1].usage_percent, 0.0);
+
+        let second = core_usage(&[(0, 200, 100), (1, 200, 200)], &mut previous);
+        assert_eq!(second[0].usage_percent, 50.0);
+        assert_eq!(second[1].usage_percent, 0.0);
+        assert_eq!(second[1].id, 1);
+    }
+
     fn sandbox_entry(name: &str, cpu: f64, memory: i64) -> ResourceEntry {
         ResourceEntry {
             name: name.to_string(),
@@ -1289,7 +1361,7 @@ mod tests {
                 ..ProcessEntry::default()
             },
         ];
-        let usage = build_usage(processes, 4, 4096, 5000);
+        let usage = build_usage(processes, 4, 4096, 5000, Vec::new());
         assert_eq!(usage.sandboxes.len(), 1);
         assert_eq!(usage.sandboxes[0].name, "mailr-opencode");
         assert_eq!(usage.sandboxes[0].cpu_percent, 25.0);

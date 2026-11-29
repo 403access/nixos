@@ -189,6 +189,11 @@ export interface ResourceProcess {
   network_tx_bps: number;
 }
 
+export interface ResourceCoreUsage {
+  id: number;
+  usage_percent: number;
+}
+
 export interface ResourceUsage {
   at: string;
   interval_ms: number;
@@ -204,6 +209,7 @@ export interface ResourceUsage {
   apps: ResourceEntry[];
   sandboxes?: ResourceEntry[];
   processes: ResourceProcess[];
+  cores?: ResourceCoreUsage[];
 }
 
 export interface ResourceSeriesPoint {

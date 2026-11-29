@@ -24,7 +24,7 @@ use nixos_control::peripherals::{
 };
 use nixos_control::rdp::{RdpReset, RdpResetResult};
 use nixos_control::resources::{
-    ProcessEntry, ResourceEntry, ResourceHistory, ResourceProbe, ResourceSeries,
+    CoreUsage, ProcessEntry, ResourceEntry, ResourceHistory, ResourceProbe, ResourceSeries,
     ResourceSeriesPoint, ResourceUsage,
 };
 use nixos_control::sandboxes::{
@@ -372,6 +372,16 @@ impl MockResources {
                     network_rx_bps: 3500.0,
                     network_tx_bps: 7000.0,
                 }],
+                cores: vec![
+                    CoreUsage {
+                        id: 0,
+                        usage_percent: 12.5,
+                    },
+                    CoreUsage {
+                        id: 1,
+                        usage_percent: 30.0,
+                    },
+                ],
             }),
         }
     }
@@ -1110,6 +1120,8 @@ async fn resources_are_returned() {
     assert_eq!(value["apps"][0]["name"], "qemu-system-x86_64");
     assert_eq!(value["processes"][0]["pid"], 54655);
     assert_eq!(value["services"][0]["cpu_percent"], 12.5);
+    assert_eq!(value["cores"][0]["id"], 0);
+    assert_eq!(value["cores"][1]["usage_percent"], 30.0);
 }
 
 #[tokio::test]
