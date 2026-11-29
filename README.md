@@ -87,8 +87,8 @@ admin password is generated once at
 `/var/lib/projects/tank-index/secrets/grafana_admin_password`. The **Tank AI
 index** dashboard shows extraction and embedding queues; the first pass over a
 large pool can take hours or days. **Tank AI coverage** and **Tank AI SQL**
-expose per-folder/extension coverage, pending files, skip reasons, tuning
-candidates and hard-link signals.
+expose per-folder/extension/file-type coverage, pending files, skip reasons,
+tuning candidates and hard-link signals.
 
 LLM agents connect to the MCP server at `http://127.0.0.1:9109/mcp`:
 

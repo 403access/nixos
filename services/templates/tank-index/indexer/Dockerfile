@@ -33,7 +33,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 # internal, so a runtime download would fail by design.
 RUN python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', cache_dir='/models/fastembed')"
 
-COPY ai_config.py ai_extract.py ai_search.py app.py mcp_server.py /app/
+COPY ai_config.py ai_extract.py ai_search.py app.py file_categories.py mcp_server.py /app/
 
 RUN mkdir -p /app /data /data/tmp /models
 

@@ -275,8 +275,8 @@
             "uid": "tank-sqlite"
           },
           "editorMode": "code",
-          "rawQueryText": "SELECT relative_path, ext, printf('%.2f MiB', size / 1048576.0) AS size_mib,\n                  priority, round(age_seconds / 3600.0, 1) AS age_hours\n             FROM pending_files\n            ORDER BY size DESC\n            LIMIT 50",
-          "queryText": "SELECT relative_path, ext, printf('%.2f MiB', size / 1048576.0) AS size_mib,\n                  priority, round(age_seconds / 3600.0, 1) AS age_hours\n             FROM pending_files\n            ORDER BY size DESC\n            LIMIT 50",
+          "rawQueryText": "SELECT relative_path, category, ext, printf('%.2f MiB', size / 1048576.0) AS size_mib, priority, round(age_seconds / 3600.0, 1) AS age_hours FROM pending_files ORDER BY size DESC LIMIT 50",
+          "queryText": "SELECT relative_path, category, ext, printf('%.2f MiB', size / 1048576.0) AS size_mib, priority, round(age_seconds / 3600.0, 1) AS age_hours FROM pending_files ORDER BY size DESC LIMIT 50",
           "queryType": "table",
           "refId": "A",
           "timeColumns": []
@@ -481,6 +481,72 @@
         }
       ],
       "title": "Recent metadata scans",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "tank-sqlite"
+      },
+      "description": "Aggregate report database; file type groups are computed from extension and folder context.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 31
+      },
+      "id": 8,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "tank-sqlite"
+          },
+          "editorMode": "code",
+          "rawQueryText": "SELECT name AS category, files, ok, pending, skipped, excluded, chunks, embedded, printf('%.2f GiB', pending_bytes / 1073741824.0) AS pending_size FROM coverage_by_category ORDER BY files DESC",
+          "queryText": "SELECT name AS category, files, ok, pending, skipped, excluded, chunks, embedded, printf('%.2f GiB', pending_bytes / 1073741824.0) AS pending_size FROM coverage_by_category ORDER BY files DESC",
+          "queryType": "table",
+          "refId": "A",
+          "timeColumns": []
+        }
+      ],
+      "title": "Coverage by file type",
       "type": "table"
     }
   ],

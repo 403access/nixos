@@ -95,6 +95,29 @@ Disabling it is possible but exposes those documents to MCP clients.
 file count by the number of retained snapshots and read the same data many
 times. `lost+found` is also excluded, and `INDEX_EXCLUDE` adds more names.
 
+## File type groups
+
+Metrics, coverage views, the SQL report and dashboards group files into:
+
+| Group | Examples |
+| --- | --- |
+| `images` | JPG, PNG, GIF, TIFF, WebP, HEIC, SVG, camera raw, PSD |
+| `videos` | MP4, MKV, MOV, AVI, WebM, MPEG, transport streams in video folders |
+| `music` | MP3, FLAC, M4A, AAC, OGG, Opus, WMA |
+| `audio` | WAV, AIFF, CAF, MIDI, voice recordings, audiobooks |
+| `code` | Python, JS/TS, Rust, Go, C/C++, Java, shell, Nix, SQL, HTML/CSS |
+| `documents` | PDF, Office, ODF, EPUB, text, Markdown, email |
+| `data` | JSON, YAML, TOML, CSV, XML, SQLite, Parquet, playlists |
+| `archives` | ZIP, TAR, 7z, gzip, xz, packages |
+| `executables` | EXE, DLL, SO, class/JAR, disk images (ISO/VMDK) |
+| `other` | Fonts, 3D assets and anything not recognised |
+
+Audio-like extensions are classified by folder context: an MP3 under
+`.../Music/` is `music`, while one under `.../Audio/Sounds/`, `Recordings/`
+or `Podcasts/` is `audio`. `.ts` defaults to `code` unless it lives in a
+video folder, where it is treated as a transport stream. `Dockerfile`,
+`Makefile`, `CMakeLists.txt` and similar extensionless names are `code`.
+
 ## Read-only guarantee
 
 The compose file mounts the pool as:
@@ -176,6 +199,10 @@ are documented in the previous version; the AI additions are:
 | `tank_index_ai_documents_orphaned` | AI documents whose files disappeared |
 | `tank_index_ai_pending_bytes` / `tank_index_ai_pending_oldest_seconds` | Extraction backlog size and age |
 | `tank_index_ai_files_by_top{top}` / `tank_index_ai_documents_by_top{top,state}` | Coverage by folder |
+| `tank_index_files_by_category{category}` / `tank_index_bytes_by_category{category}` | Metadata coverage by file type group |
+| `tank_index_ai_files_by_category` / `tank_index_ai_documents_by_category{state}` | AI coverage by file type group |
+| `tank_index_ai_chunks_by_category` / `tank_index_ai_embedded_by_category` | Chunk and embedding density by file type |
+| `tank_index_ai_pending_bytes_by_category` | Pending bytes by file type |
 | `tank_index_ai_files_by_ext{ext}` / `tank_index_ai_documents_by_ext{ext,state}` | Coverage by extension |
 | `tank_index_ai_chunks_by_top` / `tank_index_ai_embedded_by_top` | Chunk and embedding density by folder |
 | `tank_index_ai_pending_bytes_by_top` / `_by_ext` | Where the remaining work is concentrated |
@@ -193,12 +220,12 @@ Dashboards:
   distribution, age/size buckets, scan health.
 - **Tank → Tank AI index** — extraction/embedding queues, chunks, embedding
   progress, workers, OCR count, vector store.
-- **Tank → Tank AI coverage** — coverage by folder and extension, pending
-  bytes/age, skip reasons, extraction/embedding rates, zero-chunk and orphan
-  documents, hard-link duplication.
+- **Tank → Tank AI coverage** — coverage by folder, extension and file type,
+  pending bytes/age, skip reasons, extraction/embedding rates, zero-chunk and
+  orphan documents, hard-link duplication.
 - **Tank → Tank AI SQL** — direct read-only SQL against the aggregate report
-  database (folder/extension coverage, tuning candidates, largest pending
-  files, skip reasons, hard-link candidates and scan history).
+  database (folder/extension/file-type coverage, tuning candidates, largest
+  pending files, skip reasons, hard-link candidates and scan history).
 
 ### Coverage views
 
@@ -206,8 +233,10 @@ The index DB contains read-only SQL views for ad-hoc analysis:
 
 | View | Purpose |
 | --- | --- |
-| `ai_coverage` | One row per file with metadata, document status/chunks and embedded chunks |
+| `ai_coverage` | One row per file with metadata, document status/chunks, category and embedded chunks |
 | `ai_coverage_by_top` | Files, documents by state, chunks, OCR and pending bytes by first path component |
+| `ai_coverage_by_category` | The same grouped by file type group |
+| `ai_embedded_by_category` | Chunks and embedded chunks by file type group |
 | `ai_coverage_by_ext` | The same grouped by extension |
 | `ai_embedded_by_top` / `ai_embedded_by_ext` | Chunks and embedded chunks |
 | `ai_skipped_reasons` | Skipped, excluded and error reasons with counts |
@@ -240,9 +269,9 @@ never extracted file text. Grafana mounts that volume read-only and the
 provisioned **Tank SQLite** datasource (`frser-sqlite-datasource`) exposes it
 to the **Tank AI SQL** dashboard and to ad-hoc SQL panels.
 
-Tables include `coverage_by_top`, `coverage_by_ext`, `skip_reasons`,
-`pending_files`, `problem_files`, `hardlink_duplicates`, `tuning`,
-`tuning_suggestions`, `scans`, `documents_state` and `meta`. This makes
+Tables include `coverage_by_top`, `coverage_by_ext`, `coverage_by_category`,
+`skip_reasons`, `pending_files`, `problem_files`, `hardlink_duplicates`,
+`tuning`, `tuning_suggestions`, `scans`, `documents_state` and `meta`. This makes
 per-file drill-down and arbitrary joins possible without giving Grafana access
 to the full text index.
 
@@ -291,7 +320,7 @@ The MCP server exposes:
 | `tank_file_info` | Metadata plus extraction status for one path |
 | `tank_list` | List direct children of a directory |
 | `tank_status` | Extraction, chunk and embedding progress |
-| `tank_coverage` | Coverage and indexing-quality rows by folder or extension |
+| `tank_coverage` | Coverage and indexing-quality rows by folder, extension or file type |
 | `tank_coverage_files` | Per-file drill-down by state, size or queue age |
 | `tank_tuning` | Data-driven chunk/OCR/exclusion recommendations |
 
@@ -347,7 +376,7 @@ PY
 | `GET /metrics` | Prometheus metrics |
 | `GET /healthz` | Liveness, scan and worker state |
 | `GET /api/ai/status` | AI queue and chunk progress |
-| `GET /api/ai/coverage?group=top\|ext&limit=` | Coverage, quality and skip-reason rows for analysis |
+| `GET /api/ai/coverage?group=top\|ext\|category&limit=` | Coverage, quality and skip-reason rows for analysis |
 | `GET /api/ai/coverage/files?state=&order=&limit=&offset=` | Per-file drill-down |
 | `GET /api/ai/tuning` | Data-driven indexing recommendations |
 | `GET /api/ai/search?q=&mode=&limit=&path=&ext=` | Hybrid, text, semantic or metadata search |

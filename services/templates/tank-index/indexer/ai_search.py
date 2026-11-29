@@ -23,6 +23,7 @@ from ai_extract import (
     SQLITE_EXTS,
     TEXT_EXTS,
 )
+import file_categories
 
 LOG = logging.getLogger("tank-index.ai")
 
@@ -129,11 +130,14 @@ def init_schema(con: sqlite3.Connection, cfg: AISettings) -> None:
         """
     )
     for view in (
-        "ai_coverage_by_top", "ai_coverage_by_ext", "ai_embedded_by_top",
-        "ai_embedded_by_ext", "ai_skipped_reasons", "ai_skip_by_ext_reason",
+        "ai_coverage", "ai_coverage_by_top", "ai_coverage_by_ext",
+        "ai_coverage_by_category", "ai_embedded_by_top",
+        "ai_embedded_by_ext", "ai_embedded_by_category",
+        "ai_skipped_reasons", "ai_skip_by_ext_reason",
         "ai_hardlink_duplicates",
     ):
         con.execute("DROP VIEW IF EXISTS %s" % view)
+    category_sql = file_categories.sql_expression("f.ext", "f.path")
     con.execute(
         """
         CREATE VIEW ai_coverage_by_top AS
@@ -198,6 +202,56 @@ def init_schema(con: sqlite3.Connection, cfg: AISettings) -> None:
           FROM chunks c
           JOIN files f ON f.path = c.path
          GROUP BY f.ext
+        """
+    )
+    con.execute(
+        f"""
+        CREATE VIEW ai_coverage_by_category AS
+        SELECT {category_sql} AS name,
+               COUNT(*) AS files,
+               SUM(d.path IS NULL) AS missing,
+               SUM(d.status = 'ok') AS ok,
+               SUM(d.status = 'pending') AS pending,
+               SUM(d.status = 'skipped') AS skipped,
+               SUM(d.status = 'error') AS error,
+               SUM(d.status = 'excluded') AS excluded,
+               COALESCE(SUM(d.chunks), 0) AS chunks,
+               COALESCE(SUM(d.chars), 0) AS chars,
+               COALESCE(SUM(d.ocr), 0) AS ocr,
+               COALESCE(SUM(f.size), 0) AS bytes,
+               COALESCE(SUM(CASE WHEN d.status = 'pending' THEN f.size ELSE 0 END), 0) AS pending_bytes
+          FROM files f
+          LEFT JOIN documents d ON d.path = f.path
+         WHERE f.is_dir = 0 AND f.is_symlink = 0
+         GROUP BY name
+        """
+    )
+    con.execute(
+        f"""
+        CREATE VIEW ai_embedded_by_category AS
+        SELECT {category_sql} AS name,
+               COUNT(c.id) AS chunks,
+               COALESCE(SUM(c.embedded), 0) AS embedded
+          FROM chunks c
+          JOIN files f ON f.path = c.path
+         GROUP BY name
+        """
+    )
+    con.execute(
+        f"""
+        CREATE VIEW ai_coverage AS
+        SELECT f.path, f.top, f.ext, f.size, f.mtime,
+               {category_sql} AS category,
+               d.status, d.priority, d.chunks, d.chars, d.ocr, d.error,
+               COALESCE(cc.chunk_rows, 0) AS chunk_rows,
+               COALESCE(cc.embedded_rows, 0) AS embedded_rows
+          FROM files f
+          LEFT JOIN documents d ON d.path = f.path
+          LEFT JOIN (
+            SELECT path, COUNT(*) AS chunk_rows, SUM(embedded) AS embedded_rows
+              FROM chunks GROUP BY path
+          ) cc ON cc.path = f.path
+         WHERE f.is_dir = 0 AND f.is_symlink = 0
         """
     )
     con.execute(
@@ -1351,6 +1405,9 @@ def coverage(con: sqlite3.Connection, cfg: AISettings, top_limit: int = 40, ext_
 
     top_rows = con.execute("SELECT * FROM ai_coverage_by_top").fetchall()
     ext_rows = con.execute("SELECT * FROM ai_coverage_by_ext").fetchall()
+    category_rows = con.execute(
+        "SELECT * FROM ai_coverage_by_category"
+    ).fetchall()
     embedded_by_top = {
         row["name"]: row
         for row in con.execute("SELECT * FROM ai_embedded_by_top")
@@ -1358,6 +1415,10 @@ def coverage(con: sqlite3.Connection, cfg: AISettings, top_limit: int = 40, ext_
     embedded_by_ext = {
         row["name"]: row
         for row in con.execute("SELECT * FROM ai_embedded_by_ext")
+    }
+    embedded_by_category = {
+        row["name"]: row
+        for row in con.execute("SELECT * FROM ai_embedded_by_category")
     }
     top = []
     for row in top_rows:
@@ -1382,6 +1443,15 @@ def coverage(con: sqlite3.Connection, cfg: AISettings, top_limit: int = 40, ext_
             item["chunks"] = actual["chunks"]
             item["embedded"] = actual["embedded"]
         ext.append(item)
+    category = []
+    for row in category_rows:
+        item = dict(row)
+        item.setdefault("embedded", 0)
+        actual = embedded_by_category.get(row["name"])
+        if actual is not None:
+            item["chunks"] = actual["chunks"]
+            item["embedded"] = actual["embedded"]
+        category.append(item)
 
     reasons = [
         dict(row)
@@ -1412,6 +1482,7 @@ def coverage(con: sqlite3.Connection, cfg: AISettings, top_limit: int = 40, ext_
         },
         "top": merge(top, top_limit),
         "ext": merge(ext, ext_limit),
+        "category": merge(category, 20),
         "reasons": reasons,
         "cached_at": now,
     }
@@ -1554,16 +1625,22 @@ def write_report(con: sqlite3.Connection, cfg: AISettings, path: str) -> bool:
               chunks INTEGER, chars INTEGER, embedded INTEGER, ocr INTEGER,
               bytes INTEGER, pending_bytes INTEGER
             );
+            CREATE TABLE coverage_by_category(
+              name TEXT, files INTEGER, missing INTEGER, ok INTEGER,
+              pending INTEGER, skipped INTEGER, error INTEGER, excluded INTEGER,
+              chunks INTEGER, chars INTEGER, embedded INTEGER, ocr INTEGER,
+              bytes INTEGER, pending_bytes INTEGER
+            );
             CREATE TABLE skip_reasons(reason TEXT, documents INTEGER);
             CREATE TABLE pending_files(
-              path TEXT, relative_path TEXT, top TEXT, ext TEXT, size INTEGER,
-              priority INTEGER, status TEXT, error TEXT, queued_at REAL,
-              age_seconds REAL, chunks INTEGER
+              path TEXT, relative_path TEXT, top TEXT, category TEXT, ext TEXT,
+              size INTEGER, priority INTEGER, status TEXT, error TEXT,
+              queued_at REAL, age_seconds REAL, chunks INTEGER
             );
             CREATE TABLE problem_files(
-              path TEXT, relative_path TEXT, top TEXT, ext TEXT, size INTEGER,
-              priority INTEGER, status TEXT, error TEXT, queued_at REAL,
-              age_seconds REAL, chunks INTEGER
+              path TEXT, relative_path TEXT, top TEXT, category TEXT, ext TEXT,
+              size INTEGER, priority INTEGER, status TEXT, error TEXT,
+              queued_at REAL, age_seconds REAL, chunks INTEGER
             );
             CREATE TABLE hardlink_duplicates(
               dev INTEGER, inode INTEGER, paths INTEGER, bytes INTEGER
@@ -1613,6 +1690,7 @@ def write_report(con: sqlite3.Connection, cfg: AISettings, path: str) -> bool:
         for table, rows in (
             ("coverage_by_top", cov["top"]),
             ("coverage_by_ext", cov["ext"]),
+            ("coverage_by_category", cov["category"]),
         ):
             out.executemany(
                 """INSERT INTO %s VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
@@ -1634,13 +1712,13 @@ def write_report(con: sqlite3.Connection, cfg: AISettings, path: str) -> bool:
         )
         for table, rows in (("pending_files", pending["rows"]), ("problem_files", problems)):
             out.executemany(
-                """INSERT INTO %s VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""" % table,
+                """INSERT INTO %s VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""" % table,
                 [
                     (
                         row["path"], row["relative_path"], row["top"],
-                        row["ext"], row["size"], row["priority"],
-                        row["status"], row["error"], row["queued_at"],
-                        row["age_seconds"], row["chunks"],
+                        row["category"], row["ext"], row["size"],
+                        row["priority"], row["status"], row["error"],
+                        row["queued_at"], row["age_seconds"], row["chunks"],
                     )
                     for row in rows
                 ],
@@ -1706,16 +1784,15 @@ def coverage_files(
     }.get(order, "d.source_size DESC, d.path ASC")
     limit = max(1, min(int(limit), 500))
     offset = max(0, int(offset))
-    rows = con.execute(
-        """SELECT d.path, d.ext, d.source_size, d.priority, d.status,
-                  d.error, d.queued_at, d.chunks, f.top, f.mtime
-             FROM documents d
-             JOIN files f ON f.path = d.path
-            WHERE d.status = ?
-            ORDER BY %s
-            LIMIT ? OFFSET ?""" % order_sql,
-        (state, limit, offset),
-    ).fetchall()
+    category_sql = file_categories.sql_expression("f.ext", "f.path")
+    query = (
+        "SELECT d.path, d.ext, d.source_size, d.priority, d.status, "
+        "d.error, d.queued_at, d.chunks, f.top, f.mtime, "
+        + category_sql + " AS category "
+        "FROM documents d JOIN files f ON f.path = d.path "
+        "WHERE d.status = ? ORDER BY " + order_sql + " LIMIT ? OFFSET ?"
+    )
+    rows = con.execute(query, (state, limit, offset)).fetchall()
     now = _now()
     return {
         "state": state,
@@ -1728,6 +1805,7 @@ def coverage_files(
                 "path": _path_label(row["path"], root_label),
                 "relative_path": row["path"],
                 "top": row["top"],
+                "category": row["category"],
                 "ext": row["ext"],
                 "size": row["source_size"],
                 "priority": row["priority"],

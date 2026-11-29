@@ -63,7 +63,7 @@ Tools: `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
 | `GET /metrics` | Prometheus text metrics |
 | `GET /healthz` | Liveness, scan and worker state |
 | `GET /api/ai/status` | Extraction and embedding progress |
-| `GET /api/ai/coverage?group=top\|ext&limit=` | Coverage/quality rows for analysis |
+| `GET /api/ai/coverage?group=top\|ext\|category&limit=` | Coverage/quality rows for analysis |
 | `GET /api/ai/coverage/files?state=&order=&limit=&offset=` | Per-file drill-down |
 | `GET /api/ai/tuning` | Data-driven tuning recommendations |
 | `GET /api/ai/search?q=&mode=&limit=` | Hybrid/text/semantic/metadata search |

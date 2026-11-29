@@ -33,6 +33,7 @@ from urllib.parse import parse_qs, urlparse
 import ai_config
 import ai_extract
 import ai_search
+import file_categories
 
 LOG = logging.getLogger("tank-index")
 
@@ -786,6 +787,30 @@ def build_metrics() -> bytes:
         for bucket in ("<1MiB", "1-100MiB", "100MiB-1GiB", "1-10GiB", ">=10GiB"):
             _metric(lines, "tank_index_files_by_size", size.get(bucket, 0), size=bucket)
 
+        category_expr = file_categories.sql_expression("ext", "path")
+        category_rows = con.execute(
+            "SELECT " + category_expr + " AS category, COUNT(*) AS count, "
+            "COALESCE(SUM(size), 0) AS bytes FROM files "
+            "WHERE is_dir = 0 AND is_symlink = 0 GROUP BY category"
+        ).fetchall()
+        category_counts = {
+            row["category"]: row["count"] for row in category_rows
+        }
+        category_bytes = {
+            row["category"]: row["bytes"] for row in category_rows
+        }
+        _help(lines, "tank_index_files_by_category", "gauge", "Files grouped by file type category.")
+        _help(lines, "tank_index_bytes_by_category", "gauge", "Bytes grouped by file type category.")
+        for category in file_categories.CATEGORY_NAMES:
+            _metric(
+                lines, "tank_index_files_by_category",
+                category_counts.get(category, 0), category=category,
+            )
+            _metric(
+                lines, "tank_index_bytes_by_category",
+                category_bytes.get(category, 0), category=category,
+            )
+
         last = con.execute("SELECT * FROM scans ORDER BY id DESC LIMIT 1").fetchone()
         last_ok = con.execute(
             "SELECT * FROM scans WHERE status = 'success' ORDER BY id DESC LIMIT 1"
@@ -978,6 +1003,23 @@ def build_metrics() -> bytes:
                             row[state], ext=name, state=state,
                         )
 
+                _help(lines, "tank_index_ai_files_by_category", "gauge", "Files by file type category.")
+                _help(lines, "tank_index_ai_documents_by_category", "gauge", "Documents by category and state.")
+                _help(lines, "tank_index_ai_chunks_by_category", "gauge", "Chunks by category.")
+                _help(lines, "tank_index_ai_embedded_by_category", "gauge", "Embedded chunks by category.")
+                _help(lines, "tank_index_ai_pending_bytes_by_category", "gauge", "Pending bytes by category.")
+                for row in coverage["category"]:
+                    name = row["name"]
+                    _metric(lines, "tank_index_ai_files_by_category", row["files"], category=name)
+                    _metric(lines, "tank_index_ai_chunks_by_category", row["chunks"], category=name)
+                    _metric(lines, "tank_index_ai_embedded_by_category", row["embedded"], category=name)
+                    _metric(lines, "tank_index_ai_pending_bytes_by_category", row["pending_bytes"], category=name)
+                    for state in ("missing", "ok", "pending", "skipped", "error", "excluded"):
+                        _metric(
+                            lines, "tank_index_ai_documents_by_category",
+                            row[state], category=name, state=state,
+                        )
+
                 _help(lines, "tank_index_ai_skipped_reason", "gauge", "Skipped, excluded or failed documents by reason.")
                 for row in coverage["reasons"]:
                     _metric(
@@ -1138,7 +1180,7 @@ class Handler(BaseHTTPRequestHandler):
             except sqlite3.Error as exc:
                 self._json(503, {"error": str(exc)})
                 return
-            if group in ("top", "ext"):
+            if group in ("top", "ext", "category"):
                 payload = {
                     "group": group,
                     "overall": result["overall"],
