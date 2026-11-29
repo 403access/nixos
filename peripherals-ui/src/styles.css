@@ -709,6 +709,7 @@ code {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
   min-height: 100vh;
+  transition: grid-template-columns 0.22s ease;
 }
 
 .sidebar {
@@ -746,6 +747,88 @@ code {
   margin-top: 2px;
   color: var(--muted);
   font-size: 11px;
+}
+
+.sidebar-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.05);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.sidebar-toggle:hover {
+  border-color: rgba(90, 169, 255, 0.28);
+  background: rgba(90, 169, 255, 0.1);
+  color: var(--text);
+}
+
+.sidebar-toggle-icon {
+  width: 16px;
+  flex: none;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1;
+}
+
+@media (min-width: 981px) {
+  .shell.sidebar-collapsed {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+
+  .shell.sidebar-collapsed .sidebar {
+    gap: 18px;
+    padding: 24px 10px;
+  }
+
+  .shell.sidebar-collapsed .sidebar-brand {
+    justify-content: center;
+  }
+
+  .shell.sidebar-collapsed .sidebar-brand-text,
+  .shell.sidebar-collapsed .sidebar-toggle-label,
+  .shell.sidebar-collapsed .nav-label,
+  .shell.sidebar-collapsed .status-text,
+  .shell.sidebar-collapsed .sidebar-foot small {
+    display: none;
+  }
+
+  .shell.sidebar-collapsed .sidebar-toggle {
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    align-self: center;
+  }
+
+  .shell.sidebar-collapsed .nav-item {
+    justify-content: center;
+    padding: 10px 0;
+  }
+
+  .shell.sidebar-collapsed .nav-icon {
+    width: auto;
+  }
+
+  .shell.sidebar-collapsed .sidebar-foot {
+    align-items: center;
+  }
+
+  .shell.sidebar-collapsed .status-pill {
+    justify-content: center;
+    padding: 6px;
+  }
 }
 
 .nav {
@@ -1791,6 +1874,10 @@ code {
   }
 
   .sidebar-brand span {
+    display: none;
+  }
+
+  .sidebar-toggle {
     display: none;
   }
 

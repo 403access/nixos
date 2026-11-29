@@ -42,6 +42,16 @@ export default function App() {
 
 const NAV_IDS = NAV.map((item) => item.id);
 
+const SIDEBAR_STORAGE_KEY = "nixos-control.sidebar-collapsed";
+
+function loadSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 // Deep links: /#peripherals opens the receiver view directly.
 function tabFromHash(): AppTab | null {
   const id = window.location.hash.replace(/^#\/?/, "").split(/[?&]/)[0];
@@ -53,6 +63,18 @@ function Shell() {
   const [tab, setTabState] = useState<AppTab>(
     () => tabFromHash() ?? (store.settings ? "dashboard" : "settings"),
   );
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_STORAGE_KEY,
+        sidebarCollapsed ? "1" : "0",
+      );
+    } catch {
+      // Ignore storage failures; the sidebar still works for this session.
+    }
+  }, [sidebarCollapsed]);
 
   const setTab = useCallback((next: AppTab) => {
     setTabState(next);
@@ -111,17 +133,32 @@ function Shell() {
   }
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
+    <div className={`shell${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
+      <aside className="sidebar" id="app-sidebar">
         <div className="sidebar-brand">
           <div className="brand-mark" aria-hidden="true">
             ◉
           </div>
-          <div>
+          <div className="sidebar-brand-text">
             <strong>NixOS Control</strong>
             <span>web console</span>
           </div>
         </div>
+
+        <button
+          type="button"
+          className="sidebar-toggle"
+          aria-label={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}
+          aria-expanded={!sidebarCollapsed}
+          aria-controls="app-sidebar"
+          title={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}
+          onClick={() => setSidebarCollapsed((value) => !value)}
+        >
+          <span className="sidebar-toggle-icon" aria-hidden="true">
+            {sidebarCollapsed ? "»" : "«"}
+          </span>
+          <span className="sidebar-toggle-label">Collapse</span>
+        </button>
 
         <nav className="nav" aria-label="Sections">
           {NAV.map((item) => (
@@ -129,12 +166,13 @@ function Shell() {
               type="button"
               key={item.id}
               className={`nav-item${item.id === tab ? " active" : ""}`}
+              title={item.label}
               onClick={() => setTab(item.id)}
             >
               <span className="nav-icon" aria-hidden="true">
                 {item.icon}
               </span>
-              {item.label}
+              <span className="nav-label">{item.label}</span>
             </button>
           ))}
         </nav>
@@ -142,7 +180,7 @@ function Shell() {
         <div className="sidebar-foot">
           <span className={`status-pill status-${connectionTone}`}>
             <span className="dot" aria-hidden="true" />
-            {store.connectionState}
+            <span className="status-text">{store.connectionState}</span>
           </span>
           {store.serverVersion ? <small>API {store.serverVersion}</small> : null}
           {store.lastUpdated ? <small>updated {formatTime(store.lastUpdated)}</small> : null}
