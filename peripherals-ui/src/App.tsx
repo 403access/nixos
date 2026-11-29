@@ -191,7 +191,6 @@ function Shell() {
         <main className="main">
         <header className="topbar">
           <div>
-            <div className="eyebrow">NixOS Control</div>
             <h1>{active.label}</h1>
           </div>
           <div className="topbar-actions">
@@ -234,7 +233,7 @@ function Shell() {
 
         <footer className="footer">
           <span>Read-only receiver probe · token-protected API</span>
-          <span>{store.serverVersion ? `NixOS Control ${store.serverVersion}` : "NixOS Control"}</span>
+          {store.serverVersion ? <span>v{store.serverVersion}</span> : null}
         </footer>
         </main>
       </PanelHost>

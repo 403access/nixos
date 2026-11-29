@@ -1,7 +1,7 @@
 import type { ServiceUnit } from "./types";
 
 export type ServiceGroup =
-  | "NixOS Control"
+  | "Control Plane"
   | "Bridge"
   | "Virtualization"
   | "Desktop"
@@ -15,7 +15,7 @@ export type ServiceGroup =
 
 // Display order of the groups on the Services page.
 export const GROUP_ORDER: ServiceGroup[] = [
-  "NixOS Control",
+  "Control Plane",
   "Bridge",
   "Virtualization",
   "Desktop",
@@ -41,9 +41,9 @@ interface Rule {
 
 // Unit-name rules, first match wins.
 const RULES: Rule[] = [
-  { test: /^nixos-control-web/, group: "NixOS Control", tags: ["Web"] },
-  { test: /^nixos-control-tailscale/, group: "NixOS Control", tags: ["Tailscale"] },
-  { test: /^nixos-control($|\.)/, group: "NixOS Control", tags: ["API"] },
+  { test: /^nixos-control-web/, group: "Control Plane", tags: ["Web"] },
+  { test: /^nixos-control-tailscale/, group: "Control Plane", tags: ["Tailscale"] },
+  { test: /^nixos-control($|\.)/, group: "Control Plane", tags: ["API"] },
 
   { test: /^input-leap/, group: "Bridge", tags: ["Input"] },
   { test: /^airpods-audio/, group: "Bridge", tags: ["Audio", "AirPods"] },

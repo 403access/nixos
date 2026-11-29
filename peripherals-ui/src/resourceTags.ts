@@ -5,7 +5,7 @@ import { unitMeta } from "./serviceGroups";
  * display order so grouped views stay stable between refreshes.
  */
 export const RESOURCE_CATEGORY_ORDER = [
-  "NixOS Control",
+  "Control Plane",
   "Sandbox",
   "Bridge",
   "Virtualization",
@@ -48,13 +48,13 @@ interface Rule {
 // unrelated process classification. Rules are ordered from most specific to
 // most general.
 const RULES: Rule[] = [
-  { test: /\bnixos-control-web\b/, category: "NixOS Control", tags: ["Web"] },
+  { test: /\bnixos-control-web\b/, category: "Control Plane", tags: ["Web"] },
   {
     test: /\bnixos-control-tailscale\b/,
-    category: "NixOS Control",
+    category: "Control Plane",
     tags: ["Tailscale", "VPN"],
   },
-  { test: /\bnixos-control\b/, category: "NixOS Control", tags: [] },
+  { test: /\bnixos-control\b/, category: "Control Plane", tags: [] },
 
   { test: /\b(input-leap|barrier|synergy)\b/, category: "Bridge", tags: ["Input"] },
   { test: /\bairpods-audio\b/, category: "Bridge", tags: ["AirPods", "Sound"] },

@@ -58,7 +58,7 @@ export default function SettingsView({
           <div className="setup-mark" aria-hidden="true">
             ◉
           </div>
-          <h1>NixOS Control</h1>
+          <h1>Connect</h1>
           <p>
             Monitor and manage your NixOS machine, its services, storage, rebuilds
             and Logitech receiver.
