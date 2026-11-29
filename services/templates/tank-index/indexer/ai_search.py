@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import posixpath
@@ -129,7 +130,8 @@ def init_schema(con: sqlite3.Connection, cfg: AISettings) -> None:
     )
     for view in (
         "ai_coverage_by_top", "ai_coverage_by_ext", "ai_embedded_by_top",
-        "ai_embedded_by_ext", "ai_skipped_reasons", "ai_hardlink_duplicates",
+        "ai_embedded_by_ext", "ai_skipped_reasons", "ai_skip_by_ext_reason",
+        "ai_hardlink_duplicates",
     ):
         con.execute("DROP VIEW IF EXISTS %s" % view)
     con.execute(
@@ -144,6 +146,7 @@ def init_schema(con: sqlite3.Connection, cfg: AISettings) -> None:
                SUM(d.status = 'error') AS error,
                SUM(d.status = 'excluded') AS excluded,
                COALESCE(SUM(d.chunks), 0) AS chunks,
+               COALESCE(SUM(d.chars), 0) AS chars,
                COALESCE(SUM(d.ocr), 0) AS ocr,
                COALESCE(SUM(f.size), 0) AS bytes,
                COALESCE(SUM(CASE WHEN d.status = 'pending' THEN f.size ELSE 0 END), 0) AS pending_bytes
@@ -165,6 +168,7 @@ def init_schema(con: sqlite3.Connection, cfg: AISettings) -> None:
                SUM(d.status = 'error') AS error,
                SUM(d.status = 'excluded') AS excluded,
                COALESCE(SUM(d.chunks), 0) AS chunks,
+               COALESCE(SUM(d.chars), 0) AS chars,
                COALESCE(SUM(d.ocr), 0) AS ocr,
                COALESCE(SUM(f.size), 0) AS bytes,
                COALESCE(SUM(CASE WHEN d.status = 'pending' THEN f.size ELSE 0 END), 0) AS pending_bytes
@@ -194,6 +198,15 @@ def init_schema(con: sqlite3.Connection, cfg: AISettings) -> None:
           FROM chunks c
           JOIN files f ON f.path = c.path
          GROUP BY f.ext
+        """
+    )
+    con.execute(
+        """
+        CREATE VIEW ai_skip_by_ext_reason AS
+        SELECT ext, COALESCE(error, '(none)') AS reason, COUNT(*) AS documents
+          FROM documents
+         WHERE status IN ('skipped', 'error', 'excluded')
+         GROUP BY ext, reason
         """
     )
     con.execute(
@@ -511,6 +524,65 @@ def mark_error(
     con.commit()
 
 
+def _dedupe_hardlinks(con: sqlite3.Connection, cfg: AISettings) -> int:
+    """Extract one path per hard-linked inode and skip duplicate paths."""
+    if not cfg.hardlink_dedupe:
+        return 0
+    exclude = _exclude_condition("f.path", cfg)
+    rows = con.execute(
+        """SELECT f.dev, f.inode, f.path, f.size
+             FROM files f
+            WHERE f.is_dir = 0 AND f.is_symlink = 0 AND f.nlink > 1
+              AND %s
+            ORDER BY f.dev, f.inode, f.size DESC, f.path""" % exclude
+    ).fetchall()
+    groups: dict[tuple[int, int], list[str]] = {}
+    for row in rows:
+        groups.setdefault((row["dev"], row["inode"]), []).append(row["path"])
+    skipped = 0
+    for paths in groups.values():
+        if len(paths) < 2:
+            continue
+        primary = paths[0]
+        duplicates = paths[1:]
+        marks = ",".join("?" for _ in duplicates)
+        ids = [
+            row[0]
+            for row in con.execute(
+                "SELECT id FROM chunks WHERE path IN (%s)" % marks, duplicates
+            )
+        ]
+        if ids:
+            id_marks = ",".join("?" for _ in ids)
+            con.execute(
+                "DELETE FROM chunks_fts WHERE rowid IN (%s)" % id_marks, ids
+            )
+            if VEC_AVAILABLE:
+                try:
+                    con.execute(
+                        "DELETE FROM chunk_vectors WHERE rowid IN (%s)" % id_marks,
+                        ids,
+                    )
+                except sqlite3.Error:
+                    pass
+            con.execute(
+                "DELETE FROM chunks WHERE path IN (%s)" % marks, duplicates
+            )
+        con.execute(
+            """UPDATE documents
+                  SET status = 'skipped',
+                      error = 'hardlink duplicate of ' || ?,
+                      chars = 0, chunks = 0, ocr = 0, queued_at = NULL,
+                      extracted_at = ?
+                WHERE path IN (%s)""" % marks,
+            [primary, _now()] + duplicates,
+        )
+        skipped += len(duplicates)
+    if skipped:
+        _bump(con, "ai_skipped_total", skipped)
+    return skipped
+
+
 def rebuild_queue(con: sqlite3.Connection, cfg: AISettings) -> int:
     """Queue new and changed files for extraction in one pass.
 
@@ -535,7 +607,9 @@ def rebuild_queue(con: sqlite3.Connection, cfg: AISettings) -> int:
            AND (d.path IS NULL
                 OR d.source_mtime != f.mtime
                 OR d.source_size != f.size
-                OR d.status = 'excluded')
+                OR d.status = 'excluded'
+                OR (d.status = 'skipped'
+                    AND d.error LIKE 'hardlink duplicate%%'))
         ON CONFLICT(path) DO UPDATE SET
           source_size = excluded.source_size,
           source_mtime = excluded.source_mtime,
@@ -641,6 +715,7 @@ def rebuild_queue(con: sqlite3.Connection, cfg: AISettings) -> int:
     )
     if empty_count:
         _bump(con, "ai_skipped_total", empty_count)
+    _dedupe_hardlinks(con, cfg)
     con.execute(
         """UPDATE documents SET queued_at = ?
             WHERE status = 'pending' AND queued_at IS NULL""",
@@ -1267,7 +1342,7 @@ def coverage(con: sqlite3.Connection, cfg: AISettings, top_limit: int = 40, ext_
         other = {"name": "other"}
         for key in (
             "files", "missing", "ok", "pending", "skipped", "error",
-            "excluded", "chunks", "embedded", "ocr", "bytes",
+            "excluded", "chunks", "chars", "embedded", "ocr", "bytes",
             "pending_bytes",
         ):
             other[key] = sum(row.get(key, 0) or 0 for row in rest)
@@ -1343,6 +1418,329 @@ def coverage(con: sqlite3.Connection, cfg: AISettings, top_limit: int = 40, ext_
     with _COVERAGE_LOCK:
         _COVERAGE_CACHE = (now, result)
     return result
+
+
+def tuning(con: sqlite3.Connection, cfg: AISettings):
+    """Recommendation report derived from coverage and skip-reason views."""
+    cov = coverage(con, cfg)
+    reason_rows: dict[str, list] = {}
+    for row in con.execute(
+        "SELECT ext, reason, documents FROM ai_skip_by_ext_reason "
+        "ORDER BY documents DESC"
+    ):
+        key = row["ext"] or "none"
+        reason_rows.setdefault(key, [])
+        if len(reason_rows[key]) < 3:
+            reason_rows[key].append(
+                {"reason": row["reason"], "documents": row["documents"]}
+            )
+    extensions = []
+    for row in cov["ext"]:
+        ok = row["ok"] or 0
+        files = row["files"] or 1
+        avg_chunks = (row["chunks"] / ok) if ok else 0.0
+        avg_chars = (row["chars"] / ok) if ok else 0.0
+        ocr_ratio = (row["ocr"] / ok) if ok else 0.0
+        skip_ratio = (row["skipped"] + row["excluded"] + row["error"]) / files
+        suggestions = []
+        if ok == 0 and row["pending"] > 0:
+            suggestions.append("pending; no text extracted yet")
+        if avg_chunks >= 400:
+            suggestions.append("near AI_MAX_CHUNKS; consider larger chunks or skipping")
+        if skip_ratio > 0.5:
+            suggestions.append("high skip ratio; inspect reasons")
+        if ok > 0 and row["chunks"] == 0:
+            suggestions.append("documents have no chunks; candidate for a skip rule")
+        if row["pending"] > 10000:
+            suggestions.append("large pending queue")
+        extensions.append({
+            "ext": row["name"],
+            "files": row["files"],
+            "ok": ok,
+            "pending": row["pending"],
+            "skipped": row["skipped"],
+            "excluded": row["excluded"],
+            "error": row["error"],
+            "pending_bytes": row["pending_bytes"],
+            "chunks": row["chunks"],
+            "embedded": row["embedded"],
+            "ocr": row["ocr"],
+            "avg_chunks_per_document": round(avg_chunks, 3),
+            "avg_chars_per_document": round(avg_chars, 1),
+            "ocr_ratio": round(ocr_ratio, 4),
+            "skip_ratio": round(skip_ratio, 4),
+            "reasons": reason_rows.get(row["name"], []),
+            "suggestions": suggestions,
+        })
+
+    suggestions = []
+    ov = cov["overall"]
+    if ov["hardlink_paths"]:
+        suggestions.append(
+            "Hard links detected; duplicate paths are skipped and one inode path is extracted."
+        )
+    if ov["ok_without_chunks"] > 1000:
+        suggestions.append(
+            "%d successful documents have no chunks; review extractor coverage."
+            % ov["ok_without_chunks"]
+        )
+    if ov["avg_chunks_per_document"] >= 400:
+        suggestions.append(
+            "Average chunks per document is high; raise AI_CHUNK_CHARS or lower AI_MAX_CHUNKS."
+        )
+    image_exts = {"jpg", "jpeg", "png", "tif", "tiff", "webp", "bmp", "heic", "heif", "avif"}
+    image_rows = [row for row in extensions if row["ext"] in image_exts]
+    image_ok = sum(row["ok"] for row in image_rows)
+    image_ocr = sum(row["ocr"] for row in image_rows)
+    if image_ok > 100 and image_ocr / max(image_ok, 1) < 0.15:
+        suggestions.append(
+            "Image OCR text yield is below 15%; consider AI_OCR_IMAGES=0 or a higher OCR threshold."
+        )
+    if not cfg.exclude_names:
+        suggestions.append(
+            "All exclusion lists are empty; sensitive paths and generated trees will be indexed."
+        )
+    if ov["pending_bytes"] > 1_000_000_000_000:
+        suggestions.append(
+            "More than 1 TB is pending; check the top pending folders and generated-tree exclusions."
+        )
+    return {
+        "overall": ov,
+        "extensions": extensions,
+        "suggestions": suggestions,
+        "reasons": cov["reasons"],
+    }
+
+
+def write_report(con: sqlite3.Connection, cfg: AISettings, path: str) -> bool:
+    """Write a small aggregate database for the Grafana SQLite datasource."""
+    cov = coverage(con, cfg)
+    tune = tuning(con, cfg)
+    pending = coverage_files(con, cfg, "pending", "size", 500, 0, "/mnt/tank")
+    problems = []
+    for state in ("skipped", "error", "excluded"):
+        problems.extend(coverage_files(con, cfg, state, "size", 300, 0, "/mnt/tank")["rows"])
+    scans = con.execute(
+        """SELECT id, started, finished, status, files, directories, symlinks,
+                  bytes, errors, message
+             FROM scans ORDER BY id DESC LIMIT 200"""
+    ).fetchall()
+    hardlinks = con.execute(
+        "SELECT dev, inode, paths, bytes FROM ai_hardlink_duplicates "
+        "ORDER BY bytes DESC LIMIT 200"
+    ).fetchall()
+
+    temporary = path + ".tmp"
+    try:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+        out = sqlite3.connect(temporary)
+        out.execute("PRAGMA journal_mode=DELETE")
+        out.execute("PRAGMA synchronous=NORMAL")
+        out.executescript(
+            """
+            CREATE TABLE generated_at(ts REAL, iso TEXT);
+            CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE documents_state(status TEXT, count INTEGER);
+            CREATE TABLE coverage_by_top(
+              name TEXT, files INTEGER, missing INTEGER, ok INTEGER,
+              pending INTEGER, skipped INTEGER, error INTEGER, excluded INTEGER,
+              chunks INTEGER, chars INTEGER, embedded INTEGER, ocr INTEGER,
+              bytes INTEGER, pending_bytes INTEGER
+            );
+            CREATE TABLE coverage_by_ext(
+              name TEXT, files INTEGER, missing INTEGER, ok INTEGER,
+              pending INTEGER, skipped INTEGER, error INTEGER, excluded INTEGER,
+              chunks INTEGER, chars INTEGER, embedded INTEGER, ocr INTEGER,
+              bytes INTEGER, pending_bytes INTEGER
+            );
+            CREATE TABLE skip_reasons(reason TEXT, documents INTEGER);
+            CREATE TABLE pending_files(
+              path TEXT, relative_path TEXT, top TEXT, ext TEXT, size INTEGER,
+              priority INTEGER, status TEXT, error TEXT, queued_at REAL,
+              age_seconds REAL, chunks INTEGER
+            );
+            CREATE TABLE problem_files(
+              path TEXT, relative_path TEXT, top TEXT, ext TEXT, size INTEGER,
+              priority INTEGER, status TEXT, error TEXT, queued_at REAL,
+              age_seconds REAL, chunks INTEGER
+            );
+            CREATE TABLE hardlink_duplicates(
+              dev INTEGER, inode INTEGER, paths INTEGER, bytes INTEGER
+            );
+            CREATE TABLE scans(
+              id INTEGER, started REAL, finished REAL, status TEXT, files INTEGER,
+              directories INTEGER, symlinks INTEGER, bytes INTEGER,
+              errors INTEGER, message TEXT
+            );
+            CREATE TABLE tuning(
+              ext TEXT, files INTEGER, ok INTEGER, pending INTEGER,
+              skipped INTEGER, excluded INTEGER, error INTEGER,
+              pending_bytes INTEGER, chunks INTEGER, embedded INTEGER,
+              avg_chunks_per_document REAL, avg_chars_per_document REAL,
+              ocr_ratio REAL, skip_ratio REAL, reasons TEXT, suggestions TEXT
+            );
+            CREATE TABLE tuning_suggestions(text TEXT);
+            """
+        )
+        now = _now()
+        out.execute(
+            "INSERT INTO generated_at VALUES (?, ?)",
+            (now, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))),
+        )
+        meta = {
+            "model": cfg.model,
+            "dim": cfg.dim,
+            "chunk_chars": cfg.chunk_chars,
+            "chunk_overlap": cfg.chunk_overlap,
+            "max_chunks": cfg.max_chunks,
+            "ocr": cfg.ocr,
+            "ocr_images": cfg.ocr_images,
+            "sensitive_filter": cfg.sensitive_filter,
+            "generated_excluded": cfg.generated_excluded,
+            "exclude_names": ",".join(cfg.exclude_names),
+            "exclude_paths": ",".join(cfg.exclude_paths),
+            "vector_store": VEC_AVAILABLE,
+        }
+        out.executemany(
+            "INSERT INTO meta VALUES (?, ?)",
+            [(key, str(value)) for key, value in meta.items()],
+        )
+        out.executemany(
+            "INSERT INTO documents_state VALUES (?, ?)",
+            sorted(cov["overall"]["documents"].items()),
+        )
+        for table, rows in (
+            ("coverage_by_top", cov["top"]),
+            ("coverage_by_ext", cov["ext"]),
+        ):
+            out.executemany(
+                """INSERT INTO %s VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                % table,
+                [
+                    (
+                        row["name"], row["files"], row["missing"], row["ok"],
+                        row["pending"], row["skipped"], row["error"],
+                        row["excluded"], row["chunks"], row["chars"],
+                        row["embedded"], row["ocr"], row["bytes"],
+                        row["pending_bytes"],
+                    )
+                    for row in rows
+                ],
+            )
+        out.executemany(
+            "INSERT INTO skip_reasons VALUES (?, ?)",
+            [(row["reason"], row["documents"]) for row in cov["reasons"]],
+        )
+        for table, rows in (("pending_files", pending["rows"]), ("problem_files", problems)):
+            out.executemany(
+                """INSERT INTO %s VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""" % table,
+                [
+                    (
+                        row["path"], row["relative_path"], row["top"],
+                        row["ext"], row["size"], row["priority"],
+                        row["status"], row["error"], row["queued_at"],
+                        row["age_seconds"], row["chunks"],
+                    )
+                    for row in rows
+                ],
+            )
+        out.executemany(
+            "INSERT INTO hardlink_duplicates VALUES (?, ?, ?, ?)",
+            [(row["dev"], row["inode"], row["paths"], row["bytes"]) for row in hardlinks],
+        )
+        out.executemany(
+            "INSERT INTO scans VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [tuple(row) for row in scans],
+        )
+        out.executemany(
+            """INSERT INTO tuning VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [
+                (
+                    row["ext"], row["files"], row["ok"], row["pending"],
+                    row["skipped"], row["excluded"], row["error"],
+                    row["pending_bytes"], row["chunks"], row["embedded"],
+                    row["avg_chunks_per_document"], row["avg_chars_per_document"],
+                    row["ocr_ratio"], row["skip_ratio"],
+                    json.dumps(row["reasons"]),
+                    json.dumps(row["suggestions"]),
+                )
+                for row in tune["extensions"]
+            ],
+        )
+        out.executemany(
+            "INSERT INTO tuning_suggestions VALUES (?)",
+            [(suggestion,) for suggestion in tune["suggestions"]],
+        )
+        out.commit()
+        out.close()
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+        os.chmod(path, 0o644)
+        return True
+    except Exception:  # noqa: BLE001 - reporting must not stop extraction
+        LOG.exception("cannot write report database %s", path)
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        return False
+
+
+def coverage_files(
+    con: sqlite3.Connection,
+    cfg: AISettings,
+    state: str = "pending",
+    order: str = "size",
+    limit: int = 50,
+    offset: int = 0,
+    root_label: str = "/mnt/tank",
+):
+    """Per-file drill-down for pending, skipped, excluded, error or ok rows."""
+    states = {"pending", "skipped", "excluded", "error", "ok"}
+    state = state if state in states else "pending"
+    order_sql = {
+        "size": "d.source_size DESC, d.path ASC",
+        "age": "(d.queued_at IS NULL), d.queued_at ASC, d.path ASC",
+        "path": "d.path ASC",
+    }.get(order, "d.source_size DESC, d.path ASC")
+    limit = max(1, min(int(limit), 500))
+    offset = max(0, int(offset))
+    rows = con.execute(
+        """SELECT d.path, d.ext, d.source_size, d.priority, d.status,
+                  d.error, d.queued_at, d.chunks, f.top, f.mtime
+             FROM documents d
+             JOIN files f ON f.path = d.path
+            WHERE d.status = ?
+            ORDER BY %s
+            LIMIT ? OFFSET ?""" % order_sql,
+        (state, limit, offset),
+    ).fetchall()
+    now = _now()
+    return {
+        "state": state,
+        "order": order,
+        "limit": limit,
+        "offset": offset,
+        "root": root_label,
+        "rows": [
+            {
+                "path": _path_label(row["path"], root_label),
+                "relative_path": row["path"],
+                "top": row["top"],
+                "ext": row["ext"],
+                "size": row["source_size"],
+                "priority": row["priority"],
+                "status": row["status"],
+                "error": row["error"],
+                "queued_at": row["queued_at"],
+                "age_seconds": (now - row["queued_at"]) if row["queued_at"] else 0,
+                "chunks": row["chunks"],
+                "mtime": row["mtime"],
+            }
+            for row in rows
+        ],
+    }
 
 
 def file_info(con: sqlite3.Connection, path: str, root_label: str):

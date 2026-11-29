@@ -27,11 +27,21 @@ def _float(name: str, default: float) -> float:
         return default
 
 
-DEFAULT_EXCLUDES = (
-    "Credentials,credentials,.ssh,.gnupg,.aws,.kube,.docker,keychains,"
-    "Keychain,Passwords,passwords,Wallets,wallets,id_rsa,id_ed25519,"
-    ".env,.netrc,.pgpass,Zugänge,Zugang,Passwort,Passwörter,Kennwort,"
-    "Mine,hashnest,hashnest.txt,card.txt"
+SENSITIVE_EXCLUDES = (
+    "Credentials", "credentials", ".ssh", ".gnupg", ".aws", ".kube",
+    ".docker", "keychains", "Keychain", "Passwords", "passwords",
+    "Wallets", "wallets", "id_rsa", "id_ed25519", ".env", ".netrc",
+    ".pgpass", "Zugänge", "Zugang", "Passwort", "Passwörter", "Kennwort",
+    "Mine", "hashnest", "hashnest.txt", "card.txt",
+)
+
+GENERATED_EXCLUDES = (
+    "node_modules", ".git", ".svn", ".hg", ".bzr", "target", "dist",
+    "build", "out", ".next", ".nuxt", ".svelte-kit", ".parcel-cache",
+    ".turbo", ".cache", "__pycache__", ".pytest_cache", ".mypy_cache",
+    ".ruff_cache", ".tox", ".venv", "venv", "env", ".gradle", ".idea",
+    ".vs", "DerivedData", "Pods", "Carthage", ".terraform", ".serverless",
+    "coverage", ".nyc_output", ".yarn", "bower_components",
 )
 
 
@@ -47,6 +57,7 @@ class AISettings:
     tmp_dir: str
     exclude_names: tuple
     exclude_paths: tuple
+    generated_excluded: bool
     chunk_chars: int
     chunk_overlap: int
     max_chunks: int
@@ -65,6 +76,7 @@ class AISettings:
     ocr_lab_timeout: int
     ocr_lab_fallback: bool
     ocr_langs: str
+    ocr_images: bool
     ocr_max_pages: int
     ocr_min_chars: int
     ocr_timeout: int
@@ -82,6 +94,10 @@ class AISettings:
     vec_candidates: int
     rrf_k: int
     coverage_cache_seconds: int
+    hardlink_dedupe: bool
+    report: bool
+    report_interval: int
+    report_path: str
 
 
 def from_env() -> AISettings:
@@ -100,17 +116,22 @@ def from_env() -> AISettings:
         dim=_int("AI_DIM", 384),
         tmp_dir=os.environ.get("AI_TMP_DIR", "/data/tmp"),
         exclude_names=tuple(
-            name.strip()
-            for name in os.environ.get(
-                "AI_EXCLUDE_NAMES", DEFAULT_EXCLUDES
-            ).split(",")
-            if name.strip()
+            dict.fromkeys(
+                (SENSITIVE_EXCLUDES if _bool("AI_EXCLUDE_SENSITIVE", True) else ())
+                + (GENERATED_EXCLUDES if _bool("AI_EXCLUDE_GENERATED", True) else ())
+                + tuple(
+                    name.strip()
+                    for name in os.environ.get("AI_EXCLUDE_NAMES", "").split(",")
+                    if name.strip()
+                )
+            )
         ),
         exclude_paths=tuple(
             path.strip().strip("/")
             for path in os.environ.get("AI_EXCLUDE_PATHS", "").split(",")
             if path.strip().strip("/")
         ),
+        generated_excluded=_bool("AI_EXCLUDE_GENERATED", True),
         chunk_chars=_int("AI_CHUNK_CHARS", 1200),
         chunk_overlap=_int("AI_CHUNK_OVERLAP", 200),
         max_chunks=_int("AI_MAX_CHUNKS", 500),
@@ -133,6 +154,7 @@ def from_env() -> AISettings:
         ocr_lab_timeout=_int("AI_OCR_LAB_TIMEOUT", 300),
         ocr_lab_fallback=_bool("AI_OCR_LAB_FALLBACK", True),
         ocr_langs=os.environ.get("AI_OCR_LANGS", "eng+deu"),
+        ocr_images=_bool("AI_OCR_IMAGES", True),
         ocr_max_pages=_int("AI_OCR_MAX_PAGES", 25),
         ocr_min_chars=_int("AI_OCR_MIN_CHARS", 40),
         ocr_timeout=_int("AI_OCR_TIMEOUT", 120),
@@ -149,5 +171,9 @@ def from_env() -> AISettings:
         fts_candidates=_int("AI_FTS_CANDIDATES", 100),
         vec_candidates=_int("AI_VEC_CANDIDATES", 100),
         rrf_k=_int("AI_RRF_K", 60),
-        coverage_cache_seconds=_int("AI_COVERAGE_CACHE_SECONDS", 60),
+        coverage_cache_seconds=_int("AI_COVERAGE_CACHE_SECONDS", 300),
+        hardlink_dedupe=_bool("AI_HARDLINK_DEDUPE", True),
+        report=_bool("AI_REPORT", True),
+        report_interval=_int("AI_REPORT_INTERVAL", 300),
+        report_path=os.environ.get("AI_REPORT_PATH", "/data/report.db"),
     )

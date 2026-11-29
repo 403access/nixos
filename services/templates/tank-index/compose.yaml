@@ -34,7 +34,7 @@ services:
       INDEX_DB: /data/index.db
       SCAN_INTERVAL: ${SCAN_INTERVAL:-12h}
       METRICS_CACHE_SECONDS: ${METRICS_CACHE_SECONDS:-60}
-      AI_COVERAGE_CACHE_SECONDS: ${AI_COVERAGE_CACHE_SECONDS:-120}
+      AI_COVERAGE_CACHE_SECONDS: ${AI_COVERAGE_CACHE_SECONDS:-300}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       AI_ENABLE: ${AI_ENABLE:-1}
       AI_EXTRACT: ${AI_EXTRACT:-1}
@@ -55,8 +55,15 @@ services:
       AI_MAX_FILE_BYTES: ${AI_MAX_FILE_BYTES:-104857600}
       AI_OCR_LANGS: ${AI_OCR_LANGS:-eng+deu}
       AI_OCR_MAX_PAGES: ${AI_OCR_MAX_PAGES:-25}
-      AI_EXCLUDE_NAMES: ${AI_EXCLUDE_NAMES:-Credentials,credentials,.ssh,.gnupg,.aws,.kube,.docker,keychains,Keychain,Passwords,passwords,Wallets,wallets,id_rsa,id_ed25519,.env,.netrc,.pgpass,Zugänge,Zugang,Passwort,Passwörter,Kennwort,Mine,hashnest,hashnest.txt,card.txt}
+      AI_OCR_IMAGES: ${AI_OCR_IMAGES:-1}
+      AI_EXCLUDE_SENSITIVE: ${AI_EXCLUDE_SENSITIVE:-1}
+      AI_EXCLUDE_GENERATED: ${AI_EXCLUDE_GENERATED:-1}
+      AI_EXCLUDE_NAMES: ${AI_EXCLUDE_NAMES:-}
       AI_EXCLUDE_PATHS: ${AI_EXCLUDE_PATHS:-}
+      AI_HARDLINK_DEDUPE: ${AI_HARDLINK_DEDUPE:-1}
+      AI_REPORT: ${AI_REPORT:-1}
+      AI_REPORT_INTERVAL: ${AI_REPORT_INTERVAL:-300}
+      AI_REPORT_PATH: /report/report.db
       AI_EXTRACT_BATCH: ${AI_EXTRACT_BATCH:-8}
       AI_EMBED_BATCH: ${AI_EMBED_BATCH:-32}
       AI_EXTRACT_PAUSE: ${AI_EXTRACT_PAUSE:-0}
@@ -66,6 +73,8 @@ services:
       - "${TANK_PATH:-/mnt/tank}:/tank:ro"
       # Writable only for the index database (WAL + shm) and OCR scratch.
       - index-data:/data
+      # Aggregate-only report DB consumed by Grafana.
+      - report-data:/report
     healthcheck:
       test:
         - CMD
@@ -164,7 +173,9 @@ services:
       - backend
 
   grafana:
-    image: docker.io/grafana/grafana-oss:11.3.0
+    build:
+      context: ./grafana
+    image: tank-grafana:local
     restart: unless-stopped
     read_only: true
     cap_drop:
@@ -187,10 +198,14 @@ services:
       GF_LOG_MODE: console
       GF_PATHS_DATA: /var/lib/grafana
       GF_PATHS_LOGS: /var/log/grafana
+      GF_PATHS_PLUGINS: /usr/share/grafana/plugins
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
+      # Read-only aggregate report database for the SQLite datasource.
+      - report-data:/data:ro
     secrets:
       # Compose file secrets keep the host file's mode.  The file is 0644
       # inside a root-only 0700 directory so Grafana's UID 472 can read it;
@@ -214,6 +229,7 @@ networks:
 
 volumes:
   index-data:
+  report-data:
   prometheus-data:
   grafana-data:
 

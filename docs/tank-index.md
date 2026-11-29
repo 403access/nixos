@@ -32,7 +32,12 @@ myTankIndex = {
   aiExtract = true;
   aiEmbed = true;
   aiOcr = true;         # slowest phase; disable to finish text/docs sooner
+  aiOcrImages = true;
   aiSensitiveFilter = true;
+  aiExcludeSensitive = true;
+  aiExcludeGenerated = true;
+  aiHardlinkDedupe = true;
+  aiReport = true;
   aiMaxFileMB = 100;
   # Optional: call OCR Lab for page OCR; Tesseract stays the fallback.
   # aiOcrProvider = "ocrlab";
@@ -73,10 +78,11 @@ are **not transcribed**; only metadata is indexed.
 Content indexing excludes common credential containers by default:
 `Credentials`, `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, keychains,
 password/wallet directories, `id_rsa`, `id_ed25519`, `.env`, `.netrc` and
-`.pgpass`. The metadata index still lists those paths. Set
-`AI_EXCLUDE_NAMES` empty to include them, or add specific prefixes with
-`AI_EXCLUDE_PATHS`. Excluded content is purged from the AI tables when the
-queue is rebuilt.
+`.pgpass`. It also excludes generated trees by default: `.git`, `.svn`,
+`node_modules`, `target`, `dist`, `build`, virtualenvs, caches and similar.
+Metadata is still indexed for all of them. Set `AI_EXCLUDE_SENSITIVE=0`,
+`AI_EXCLUDE_GENERATED=0`, or add specific prefixes with `AI_EXCLUDE_PATHS`.
+Excluded content is purged from the AI tables when the queue is rebuilt.
 
 A conservative content filter also skips documents containing private-key
 blocks, password/API-key assignments, PIN/TAN patterns, seed phrases, IBAN/BIC
@@ -131,6 +137,10 @@ docker exec -i tank-index-indexer-1 \
   The extractor works through the queue in this order: text/code, PDF/Office/
   email, archives, images, media, SQLite, unknown. Text search becomes useful
   before the slow OCR phase finishes.
+- Generated trees and credential containers are marked `excluded` rather than
+  deleted, so coverage remains explainable. Hard-linked inodes are extracted
+  once; duplicate paths are marked `skipped` with the primary path in the error
+  field.
 - Extracted text is chunked into overlapping windows (1,200 chars, 200
   overlap, at most 500 chunks per file) and written to SQLite FTS5.
 - The embedding worker runs behind extraction, using the local
@@ -186,6 +196,9 @@ Dashboards:
 - **Tank → Tank AI coverage** — coverage by folder and extension, pending
   bytes/age, skip reasons, extraction/embedding rates, zero-chunk and orphan
   documents, hard-link duplication.
+- **Tank → Tank AI SQL** — direct read-only SQL against the aggregate report
+  database (folder/extension coverage, tuning candidates, largest pending
+  files, skip reasons, hard-link candidates and scan history).
 
 ### Coverage views
 
@@ -218,6 +231,20 @@ PY
 These views make it easy to spot folders with lots of pending bytes, files
 that extracted to nothing, repeated hard-linked content, and the dominant skip
 reasons before changing chunk sizes, OCR or exclusion rules.
+
+### SQLite datasource and report database
+
+The indexer writes `/report/report.db` every `AI_REPORT_INTERVAL` seconds
+(default 300). It contains only aggregates and the top pending/problem rows —
+never extracted file text. Grafana mounts that volume read-only and the
+provisioned **Tank SQLite** datasource (`frser-sqlite-datasource`) exposes it
+to the **Tank AI SQL** dashboard and to ad-hoc SQL panels.
+
+Tables include `coverage_by_top`, `coverage_by_ext`, `skip_reasons`,
+`pending_files`, `problem_files`, `hardlink_duplicates`, `tuning`,
+`tuning_suggestions`, `scans`, `documents_state` and `meta`. This makes
+per-file drill-down and arbitrary joins possible without giving Grafana access
+to the full text index.
 
 ## Access
 
@@ -265,6 +292,8 @@ The MCP server exposes:
 | `tank_list` | List direct children of a directory |
 | `tank_status` | Extraction, chunk and embedding progress |
 | `tank_coverage` | Coverage and indexing-quality rows by folder or extension |
+| `tank_coverage_files` | Per-file drill-down by state, size or queue age |
+| `tank_tuning` | Data-driven chunk/OCR/exclusion recommendations |
 
 Register it with OpenCode V2:
 
@@ -319,6 +348,8 @@ PY
 | `GET /healthz` | Liveness, scan and worker state |
 | `GET /api/ai/status` | AI queue and chunk progress |
 | `GET /api/ai/coverage?group=top\|ext&limit=` | Coverage, quality and skip-reason rows for analysis |
+| `GET /api/ai/coverage/files?state=&order=&limit=&offset=` | Per-file drill-down |
+| `GET /api/ai/tuning` | Data-driven indexing recommendations |
 | `GET /api/ai/search?q=&mode=&limit=&path=&ext=` | Hybrid, text, semantic or metadata search |
 | `GET /api/ai/file?path=&start=&count=` | Extracted chunks or raw text fallback |
 | `GET /api/ai/file-info?path=` | Metadata and extraction status |
@@ -367,6 +398,7 @@ The NixOS options are in the example above. Compose also accepts:
 | `AI_EXTRACT` | `1` | Extract content and metadata |
 | `AI_EMBED` | `1` | Build local embeddings |
 | `AI_OCR` | `1` | Tesseract OCR for images/scanned PDFs |
+| `AI_OCR_IMAGES` | `1` | OCR images as well as PDF pages |
 | `AI_OCR_PROVIDER` | `tesseract` | `tesseract`, or `ocrlab` to call the local OCR Lab |
 | `AI_OCR_URL` | `http://ocr-lab:8790` | OCR Lab endpoint for the opt-in provider |
 | `AI_OCR_ENGINE` | `tesseract` | Engine id sent to OCR Lab |
@@ -374,17 +406,21 @@ The NixOS options are in the example above. Compose also accepts:
 | `AI_OCR_LAB_TIMEOUT` | `300` | Per-page HTTP timeout for OCR Lab |
 | `AI_OCR_LAB_FALLBACK` | `1` | Fall back to Tesseract when OCR Lab is unreachable |
 | `AI_SENSITIVE_FILTER` | `1` | Skip/purge credential-looking content (private keys, PIN/TAN, passwords, card data) |
+| `AI_EXCLUDE_SENSITIVE` | `1` | Exclude credential containers by path |
+| `AI_EXCLUDE_GENERATED` | `1` | Exclude `.git`, `node_modules`, build/dist/cache trees from content |
+| `AI_HARDLINK_DEDUPE` | `1` | Extract one path per hard-linked inode |
+| `AI_REPORT` / `AI_REPORT_INTERVAL` | `1` / `300` | Aggregate report database for the Grafana SQLite datasource |
 | `AI_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Embedding model (baked into the image) |
 | `AI_MAX_FILE_BYTES` | `104857600` | Content extraction limit (media metadata and SQLite schemas still read) |
 | `AI_CHUNK_CHARS` / `AI_CHUNK_OVERLAP` | `1200` / `200` | Chunk size and overlap |
 | `AI_MAX_CHUNKS` | `500` | Chunks per file |
 | `AI_OCR_LANGS` | `eng+deu` | Tesseract languages |
 | `AI_OCR_MAX_PAGES` | `25` | OCR pages per PDF |
-| `AI_EXCLUDE_NAMES` | `Credentials,.ssh,…` | Path segments excluded from content indexing (empty disables the default list) |
-| `AI_EXCLUDE_PATHS` | — | Comma-separated relative path prefixes to exclude from content indexing |
+| `AI_EXCLUDE_NAMES` | — | Extra path segments excluded from content indexing |
+| `AI_EXCLUDE_PATHS` | — | Extra relative prefixes excluded from content indexing |
 | `AI_EXTRACT_BATCH` / `AI_EMBED_BATCH` | `8` / `32` | Queue batch sizes |
 | `AI_EXTRACT_PAUSE` / `AI_EMBED_PAUSE` | `0` | Seconds between batches, to reduce load |
-| `AI_COVERAGE_CACHE_SECONDS` | `120` | Cache for the heavier coverage joins |
+| `AI_COVERAGE_CACHE_SECONDS` | `300` | Cache for the heavier coverage joins |
 | `INDEX_EXCLUDE` | — | Extra comma-separated names to skip |
 
 The module copies `services/templates/tank-index` into
@@ -407,6 +443,25 @@ dashboards, indexer and MCP code. The `secrets` directory is preserved.
   already-skipped documents; run a metadata rescan or delete the `documents`
   rows when you want a deliberate full retry.
 
+## Tuning
+
+Use **Tank AI SQL → Tuning candidates**, `GET /api/ai/tuning`, or the
+`tank_tuning` MCP tool. It combines coverage, per-extension averages and skip
+reasons into recommendations such as:
+
+- image OCR text yield below 15% — consider `AI_OCR_IMAGES=0`;
+- average chunks per document near `AI_MAX_CHUNKS` — increase chunk size or
+  skip very large documents;
+- successful documents with zero chunks — add an extractor or skip rule;
+- a large pending queue dominated by generated trees — verify
+  `AI_EXCLUDE_GENERATED=1`;
+- high skip ratios for an extension — inspect `skip_reasons` and the per-file
+  drill-down before changing global settings.
+
+`tank_coverage_files` (or `/api/ai/coverage/files`) lists the largest or oldest
+pending files, so the next exclusion or size limit is based on real paths
+rather than guesswork.
+
 ## Limitations
 
 - **Logical bytes.** `tank_index_bytes_total` sums `st_size`. Hard-linked files
@@ -427,3 +482,5 @@ dashboards, indexer and MCP code. The `secrets` directory is preserved.
   volume. Everything stays local; no file content is sent to a cloud service.
   The MCP endpoint is loopback-only, but an LLM client can read anything the
   index has extracted. Treat the index volume as sensitive as the pool.
+  The Grafana SQLite datasource sees only the aggregate `report.db`, never the
+  full text index.

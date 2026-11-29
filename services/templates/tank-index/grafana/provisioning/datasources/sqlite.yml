@@ -1,0 +1,14 @@
+apiVersion: 1
+
+datasources:
+  # Read-only snapshot database written by the indexer every few minutes.  It
+  # contains aggregates only, never extracted file text.
+  - name: Tank SQLite
+    uid: tank-sqlite
+    type: frser-sqlite-datasource
+    access: proxy
+    isDefault: false
+    editable: false
+    jsonData:
+      path: /data/report.db
+      pathOptions: "mode=ro"

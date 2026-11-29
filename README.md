@@ -86,7 +86,9 @@ After `sudo nixos-rebuild switch`, open <http://127.0.0.1:3000/>. The Grafana
 admin password is generated once at
 `/var/lib/projects/tank-index/secrets/grafana_admin_password`. The **Tank AI
 index** dashboard shows extraction and embedding queues; the first pass over a
-large pool can take hours or days.
+large pool can take hours or days. **Tank AI coverage** and **Tank AI SQL**
+expose per-folder/extension coverage, pending files, skip reasons, tuning
+candidates and hard-link signals.
 
 LLM agents connect to the MCP server at `http://127.0.0.1:9109/mcp`:
 
@@ -107,7 +109,7 @@ LLM agents connect to the MCP server at `http://127.0.0.1:9109/mcp`:
 ```
 
 The tools are `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
-`tank_status` and `tank_coverage`. From the Mac, forward the ports over SSH:
+`tank_status`, `tank_coverage`, `tank_coverage_files` and `tank_tuning`. From the Mac, forward the ports over SSH:
 
 ```bash
 ssh -N -L 3000:127.0.0.1:3000 -L 9109:127.0.0.1:9109 nixos@192.168.178.5

@@ -1,0 +1,508 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "tank-sqlite"
+      },
+      "description": "Joined files/documents view; excluded and skipped are intentional.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "tank-sqlite"
+          },
+          "editorMode": "code",
+          "rawQueryText": "SELECT name, files, ok, pending, skipped, excluded, chunks, embedded,\n                  printf('%.2f GiB', pending_bytes / 1073741824.0) AS pending_size\n             FROM coverage_by_top\n            ORDER BY pending_bytes DESC\n            LIMIT 30",
+          "queryText": "SELECT name, files, ok, pending, skipped, excluded, chunks, embedded,\n                  printf('%.2f GiB', pending_bytes / 1073741824.0) AS pending_size\n             FROM coverage_by_top\n            ORDER BY pending_bytes DESC\n            LIMIT 30",
+          "queryType": "table",
+          "refId": "A",
+          "timeColumns": []
+        }
+      ],
+      "title": "Coverage by folder",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "tank-sqlite"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "tank-sqlite"
+          },
+          "editorMode": "code",
+          "rawQueryText": "SELECT name, files, ok, pending, skipped, excluded, chunks, embedded,\n                  printf('%.2f GiB', pending_bytes / 1073741824.0) AS pending_size\n             FROM coverage_by_ext\n            ORDER BY pending_bytes DESC\n            LIMIT 30",
+          "queryText": "SELECT name, files, ok, pending, skipped, excluded, chunks, embedded,\n                  printf('%.2f GiB', pending_bytes / 1073741824.0) AS pending_size\n             FROM coverage_by_ext\n            ORDER BY pending_bytes DESC\n            LIMIT 30",
+          "queryType": "table",
+          "refId": "A",
+          "timeColumns": []
+        }
+      ],
+      "title": "Coverage by extension",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "tank-sqlite"
+      },
+      "description": "Per-extension averages and generated suggestions.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 12,
+        "x": 0,
+        "y": 11
+      },
+      "id": 3,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "tank-sqlite"
+          },
+          "editorMode": "code",
+          "rawQueryText": "SELECT ext, files, pending, chunks, embedded,\n                  round(avg_chunks_per_document, 2) AS chunks_per_doc,\n                  round(ocr_ratio * 100, 1) AS ocr_pct,\n                  round(skip_ratio * 100, 1) AS skip_pct,\n                  suggestions\n             FROM tuning\n            ORDER BY pending DESC\n            LIMIT 40",
+          "queryText": "SELECT ext, files, pending, chunks, embedded,\n                  round(avg_chunks_per_document, 2) AS chunks_per_doc,\n                  round(ocr_ratio * 100, 1) AS ocr_pct,\n                  round(skip_ratio * 100, 1) AS skip_pct,\n                  suggestions\n             FROM tuning\n            ORDER BY pending DESC\n            LIMIT 40",
+          "queryType": "table",
+          "refId": "A",
+          "timeColumns": []
+        }
+      ],
+      "title": "Tuning candidates",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "tank-sqlite"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 12,
+        "x": 12,
+        "y": 11
+      },
+      "id": 4,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "tank-sqlite"
+          },
+          "editorMode": "code",
+          "rawQueryText": "SELECT relative_path, ext, printf('%.2f MiB', size / 1048576.0) AS size_mib,\n                  priority, round(age_seconds / 3600.0, 1) AS age_hours\n             FROM pending_files\n            ORDER BY size DESC\n            LIMIT 50",
+          "queryText": "SELECT relative_path, ext, printf('%.2f MiB', size / 1048576.0) AS size_mib,\n                  priority, round(age_seconds / 3600.0, 1) AS age_hours\n             FROM pending_files\n            ORDER BY size DESC\n            LIMIT 50",
+          "queryType": "table",
+          "refId": "A",
+          "timeColumns": []
+        }
+      ],
+      "title": "Largest pending files",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "tank-sqlite"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 22
+      },
+      "id": 5,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "tank-sqlite"
+          },
+          "editorMode": "code",
+          "rawQueryText": "SELECT reason, documents FROM skip_reasons\n            ORDER BY documents DESC LIMIT 25",
+          "queryText": "SELECT reason, documents FROM skip_reasons\n            ORDER BY documents DESC LIMIT 25",
+          "queryType": "table",
+          "refId": "A",
+          "timeColumns": []
+        }
+      ],
+      "title": "Skip / exclusion / error reasons",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "tank-sqlite"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 8,
+        "y": 22
+      },
+      "id": 6,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "tank-sqlite"
+          },
+          "editorMode": "code",
+          "rawQueryText": "SELECT dev, inode, paths, printf('%.2f MiB', bytes / 1048576.0) AS logical_mib\n             FROM hardlink_duplicates ORDER BY bytes DESC LIMIT 25",
+          "queryText": "SELECT dev, inode, paths, printf('%.2f MiB', bytes / 1048576.0) AS logical_mib\n             FROM hardlink_duplicates ORDER BY bytes DESC LIMIT 25",
+          "queryType": "table",
+          "refId": "A",
+          "timeColumns": []
+        }
+      ],
+      "title": "Hard-link duplicate candidates",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "tank-sqlite"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 22
+      },
+      "id": 7,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "tank-sqlite"
+          },
+          "editorMode": "code",
+          "rawQueryText": "SELECT id, status, files, directories, symlinks,\n                  printf('%.2f GiB', bytes / 1073741824.0) AS size_gib,\n                  errors, started, finished\n             FROM scans ORDER BY id DESC LIMIT 20",
+          "queryText": "SELECT id, status, files, directories, symlinks,\n                  printf('%.2f GiB', bytes / 1073741824.0) AS size_gib,\n                  errors, started, finished\n             FROM scans ORDER BY id DESC LIMIT 20",
+          "queryType": "table",
+          "refId": "A",
+          "timeColumns": []
+        }
+      ],
+      "title": "Recent metadata scans",
+      "type": "table"
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": [
+    "tank",
+    "ai",
+    "sql",
+    "coverage"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Tank AI SQL",
+  "uid": "tank-ai-sql",
+  "version": 1,
+  "weekStart": ""
+}

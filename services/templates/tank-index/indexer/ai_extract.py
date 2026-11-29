@@ -496,11 +496,13 @@ def _image(path: str, ext: str, cfg: AISettings) -> Extraction:
         width, height = image.size
         parts.append("image: %dx%d %s" % (width, height, image.mode))
         parts.extend(_exif_text(image))
-        if cfg.ocr and width * height <= cfg.ocr_image_max_pixels:
+        if cfg.ocr and cfg.ocr_images and width * height <= cfg.ocr_image_max_pixels:
             text = _tesseract(path, cfg)
             if text.strip():
                 parts.append("\n--- OCR ---\n" + text)
                 ocr_used = True
+        elif cfg.ocr and not cfg.ocr_images:
+            notes.append("image OCR disabled by AI_OCR_IMAGES")
         elif cfg.ocr:
             notes.append("image too large for OCR")
     return _finish(

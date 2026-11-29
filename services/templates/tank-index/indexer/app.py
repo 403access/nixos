@@ -149,6 +149,8 @@ def init_db() -> None:
         CREATE INDEX IF NOT EXISTS files_ext ON files (ext);
         CREATE INDEX IF NOT EXISTS files_top ON files (top);
         CREATE INDEX IF NOT EXISTS files_generation ON files (generation);
+        CREATE INDEX IF NOT EXISTS files_hardlink
+          ON files (dev, inode) WHERE nlink > 1;
 
         CREATE TABLE IF NOT EXISTS scans (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -196,6 +198,14 @@ def init_db() -> None:
     con.execute(
         """CREATE INDEX IF NOT EXISTS documents_queue
              ON documents (status, priority, source_size)"""
+    )
+    con.execute(
+        """CREATE INDEX IF NOT EXISTS documents_state_size
+             ON documents (status, source_size)"""
+    )
+    con.execute(
+        """CREATE INDEX IF NOT EXISTS documents_state_queued
+             ON documents (status, queued_at)"""
     )
     con.execute(
         """UPDATE scans
@@ -605,6 +615,20 @@ def _embed_worker() -> None:
                 return
 
 
+def _report_worker() -> None:
+    while not _STOP.is_set():
+        try:
+            con = connect(readonly=True)
+            try:
+                ai_search.write_report(con, AI, AI.report_path)
+            finally:
+                con.close()
+        except Exception:  # noqa: BLE001 - reporting is optional
+            LOG.exception("AI report failed")
+        if _STOP.wait(max(30, AI.report_interval)):
+            return
+
+
 def _escape_label(value) -> str:
     return (
         str(value)
@@ -872,6 +896,12 @@ def build_metrics() -> bytes:
                 ).fetchone()["count"]
                 _help(lines, "tank_index_ai_ocr_documents", "gauge", "Documents that used OCR.")
                 _metric(lines, "tank_index_ai_ocr_documents", ocr_docs)
+                try:
+                    report_ts = os.path.getmtime(AI.report_path)
+                except OSError:
+                    report_ts = 0
+                _help(lines, "tank_index_ai_report_timestamp_seconds", "gauge", "Mtime of the Grafana report database.")
+                _metric(lines, "tank_index_ai_report_timestamp_seconds", "%.3f" % report_ts)
 
                 coverage = ai_search.coverage(con, AI)
                 overall = coverage["overall"]
@@ -1122,6 +1152,48 @@ class Handler(BaseHTTPRequestHandler):
                     "reasons": result["reasons"],
                 }
             self._json(200, payload)
+            return
+
+        if path == "/api/ai/tuning":
+            if not AI.enabled:
+                self._json(503, {"error": "AI indexing is disabled"})
+                return
+            try:
+                con = self._connect()
+                try:
+                    result = ai_search.tuning(con, AI)
+                finally:
+                    con.close()
+            except sqlite3.Error as exc:
+                self._json(503, {"error": str(exc)})
+                return
+            self._json(200, result)
+            return
+
+        if path == "/api/ai/coverage/files":
+            if not AI.enabled:
+                self._json(503, {"error": "AI indexing is disabled"})
+                return
+            query = parse_qs(parsed.query)
+            state = query.get("state", ["pending"])[0]
+            order = query.get("order", ["size"])[0]
+            try:
+                limit = int(query.get("limit", ["50"])[0])
+                offset = int(query.get("offset", ["0"])[0])
+            except ValueError:
+                limit, offset = 50, 0
+            try:
+                con = self._connect()
+                try:
+                    result = ai_search.coverage_files(
+                        con, AI, state, order, limit, offset, ROOT_LABEL
+                    )
+                finally:
+                    con.close()
+            except sqlite3.Error as exc:
+                self._json(503, {"error": str(exc)})
+                return
+            self._json(200, result)
             return
 
         if path == "/api/ai/status":
@@ -1390,6 +1462,10 @@ def main() -> int:
         if AI.embed:
             threading.Thread(
                 target=_embed_worker, name="ai-embed", daemon=True
+            ).start()
+        if AI.report:
+            threading.Thread(
+                target=_report_worker, name="ai-report", daemon=True
             ).start()
         LOG.info(
             "AI indexing enabled (model=%s, ocr=%s, chunk=%d)",

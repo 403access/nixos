@@ -134,6 +134,40 @@ def tank_coverage(group: str = "top", limit: int = 50) -> dict:
     )
 
 
+@mcp.tool()
+def tank_coverage_files(
+    state: str = "pending",
+    order: str = "size",
+    limit: int = 50,
+    offset: int = 0,
+) -> dict:
+    """List individual files by AI state for drill-down.
+
+    Args:
+        state: pending, skipped, excluded, error or ok.
+        order: "size" (largest first), "age" (oldest queue entry first) or "path".
+        limit: Rows to return (1-500).
+        offset: Pagination offset.
+    """
+    return _get(
+        "/api/ai/coverage/files",
+        {
+            "state": state if state in (
+                "pending", "skipped", "excluded", "error", "ok"
+            ) else "pending",
+            "order": order if order in ("size", "age", "path") else "size",
+            "limit": max(1, min(int(limit), 500)),
+            "offset": max(0, int(offset)),
+        },
+    )
+
+
+@mcp.tool()
+def tank_tuning() -> dict:
+    """Show data-driven indexing suggestions from coverage and skip reasons."""
+    return _get("/api/ai/tuning")
+
+
 if __name__ == "__main__":
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO").upper(),

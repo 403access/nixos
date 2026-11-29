@@ -108,7 +108,12 @@
     aiExtract = true;
     aiEmbed = true;
     aiOcr = true;
+    aiOcrImages = true;
     aiSensitiveFilter = true;
+    aiExcludeSensitive = true;
+    aiExcludeGenerated = true;
+    aiHardlinkDedupe = true;
+    aiReport = true;
     aiMaxFileMB = 100;
   };
 

@@ -93,6 +93,51 @@ in
       '';
     };
 
+    aiOcrImages = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Run OCR on images as well as PDF pages.";
+    };
+
+    aiExcludeSensitive = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Exclude common credential containers from content indexing.";
+    };
+
+    aiExcludeGenerated = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Exclude generated trees (node_modules, .git, build, dist, virtualenvs,
+        caches) from content indexing.  Metadata remains indexed.
+      '';
+    };
+
+    aiExcludeNames = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Extra path segment names excluded from content indexing.";
+    };
+
+    aiExcludePaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Extra relative path prefixes excluded from content indexing.";
+    };
+
+    aiHardlinkDedupe = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Extract one path per hard-linked inode and skip duplicate paths.";
+    };
+
+    aiReport = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Write the small reporting database used by the Grafana SQLite datasource.";
+    };
+
     aiMaxFileMB = lib.mkOption {
       type = lib.types.ints.positive;
       default = 100;
@@ -157,11 +202,19 @@ in
         AI_EXTRACT = if cfg.aiExtract then "1" else "0";
         AI_EMBED = if cfg.aiEmbed then "1" else "0";
         AI_OCR = if cfg.aiOcr then "1" else "0";
+        AI_OCR_IMAGES = if cfg.aiOcrImages then "1" else "0";
         AI_OCR_PROVIDER = cfg.aiOcrProvider;
         AI_OCR_URL = cfg.aiOcrUrl;
         AI_OCR_ENGINE = cfg.aiOcrEngine;
         AI_OCR_LAB_FALLBACK = "1";
         AI_SENSITIVE_FILTER = if cfg.aiSensitiveFilter then "1" else "0";
+        AI_EXCLUDE_SENSITIVE = if cfg.aiExcludeSensitive then "1" else "0";
+        AI_EXCLUDE_GENERATED = if cfg.aiExcludeGenerated then "1" else "0";
+        AI_EXCLUDE_NAMES = lib.concatStringsSep "," cfg.aiExcludeNames;
+        AI_EXCLUDE_PATHS = lib.concatStringsSep "," cfg.aiExcludePaths;
+        AI_HARDLINK_DEDUPE = if cfg.aiHardlinkDedupe then "1" else "0";
+        AI_REPORT = if cfg.aiReport then "1" else "0";
+        AI_REPORT_PATH = "/report/report.db";
         AI_MAX_FILE_BYTES = toString (cfg.aiMaxFileMB * 1024 * 1024);
       };
 

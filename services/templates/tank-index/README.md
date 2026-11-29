@@ -31,7 +31,9 @@ sudo services/templates/tank-index/install.sh
 sudo project-logs tank-index
 ```
 
-Then open <http://127.0.0.1:3000/>.
+Then open <http://127.0.0.1:3000/>. The provisioned dashboards include
+**Tank file index**, **Tank AI index**, **Tank AI coverage** and
+**Tank AI SQL**.
 
 ## MCP
 
@@ -52,7 +54,7 @@ Then open <http://127.0.0.1:3000/>.
 ```
 
 Tools: `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
-`tank_status`, `tank_coverage`.
+`tank_status`, `tank_coverage`, `tank_coverage_files`, `tank_tuning`.
 
 ## Endpoints
 
@@ -62,6 +64,8 @@ Tools: `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
 | `GET /healthz` | Liveness, scan and worker state |
 | `GET /api/ai/status` | Extraction and embedding progress |
 | `GET /api/ai/coverage?group=top\|ext&limit=` | Coverage/quality rows for analysis |
+| `GET /api/ai/coverage/files?state=&order=&limit=&offset=` | Per-file drill-down |
+| `GET /api/ai/tuning` | Data-driven tuning recommendations |
 | `GET /api/ai/search?q=&mode=&limit=` | Hybrid/text/semantic/metadata search |
 | `GET /api/ai/file?path=&start=&count=` | Extracted chunks or raw text |
 | `GET /api/ai/file-info?path=` | Metadata and extraction status |
@@ -92,6 +96,11 @@ on that network to query it. MCP is the published loopback endpoint.
 | `AI_OCR_TOKEN` | — | Optional bearer token for OCR Lab |
 | `AI_OCR_LAB_FALLBACK` | `1` | Fall back to Tesseract when OCR Lab is down |
 | `AI_SENSITIVE_FILTER` | `1` | Skip/purge credential-looking content |
+| `AI_EXCLUDE_SENSITIVE` | `1` | Exclude credential containers by path |
+| `AI_EXCLUDE_GENERATED` | `1` | Skip `.git`, `node_modules`, build/cache trees |
+| `AI_HARDLINK_DEDUPE` | `1` | One extraction per hard-linked inode |
+| `AI_REPORT` | `1` | Aggregate report DB for Grafana SQL |
+| `AI_OCR_IMAGES` | `1` | OCR images as well as PDF pages |
 | `AI_MODEL` | multilingual MiniLM | Embedding model baked into the image |
 | `AI_MAX_FILE_BYTES` | `104857600` | Content extraction limit |
 | `AI_COVERAGE_CACHE_SECONDS` | `120` | Cache for coverage joins |
