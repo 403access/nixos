@@ -485,7 +485,7 @@ export default function ResourcesView() {
   }
 
   return (
-    <div className="view-stack">
+    <div className="view-stack resources-view">
       {error ? <ErrorBanner message={error} /> : null}
 
       {!usage ? (

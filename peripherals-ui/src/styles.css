@@ -2302,6 +2302,28 @@ code {
   gap: 6px;
 }
 
+@media (min-width: 1500px) {
+  .resources-view {
+    display: grid;
+    grid-template-columns: minmax(360px, 0.85fr) minmax(0, 1.5fr);
+    align-items: start;
+  }
+
+  .resources-view > .banner,
+  .resources-view > .spinner-row,
+  .resources-view > .metric-grid,
+  .resources-view > .toolbar-row,
+  .resources-view > .resource-note,
+  .resources-view > .resource-table,
+  .resources-view > .empty {
+    grid-column: 1 / -1;
+  }
+
+  .resources-view > .card:only-of-type {
+    grid-column: 1 / -1;
+  }
+}
+
 .resource-note {
   margin: 0;
   font-size: 11px;
