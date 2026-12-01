@@ -17,6 +17,13 @@ let
   projectDir = "${config.myServices.dataRoot}/tank-index";
   compose = "${pkgs.docker-compose}/bin/docker-compose "
     + "--project-directory ${projectDir} -f ${projectDir}/compose.yaml";
+  # Datasette reads the snapshot produced by the explorer, so enabling it
+  # always starts the explorer profile as well.
+  explorerActive = cfg.explorerEnable || cfg.datasetteEnable;
+  profiles = lib.concatStringsSep " " (
+    lib.optional explorerActive "--profile explorer"
+    ++ lib.optional cfg.datasetteEnable "--profile datasette"
+  );
 
   start = pkgs.writeShellScript "tank-index-start" ''
     set -euo pipefail
@@ -43,7 +50,7 @@ let
       exit 1
     fi
 
-    exec ${compose} up -d --build --remove-orphans
+    exec ${compose} ${profiles} up -d --build --remove-orphans
   '';
 in
 {
@@ -180,6 +187,48 @@ in
         `30m`, `12h` or `1d`.
       '';
     };
+
+    explorerEnable = lib.mkEnableOption ''
+      the Index Explorer visualisation lab (projector, clusters, chunk browser,
+      retrieval comparison and query traces) on a loopback port
+    '';
+
+    explorerPort = lib.mkOption {
+      type = lib.types.port;
+      default = 3010;
+      description = "Loopback TCP port for Index Explorer.";
+    };
+
+    explorerSample = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 12000;
+      description = ''
+        Number of embedded chunks in the projection sample.  Larger samples
+        show more structure but make UMAP/t-SNE builds slower; the complete
+        index remains available in the chunk browser and Datasette.
+      '';
+    };
+
+    explorerRefreshHours = lib.mkOption {
+      type = lib.types.float;
+      default = 24.0;
+      description = ''
+        Hours between automatic atlas rebuilds.  Set to 0 to rebuild only when
+        requested from the UI or the HTTP API.
+      '';
+    };
+
+    datasetteEnable = lib.mkEnableOption ''
+      Datasette, a generic SQL browser over a consistent snapshot of the
+      index.  It is published on its own loopback port and implies
+      `explorerEnable` because the explorer writes the snapshot
+    '';
+
+    datasettePort = lib.mkOption {
+      type = lib.types.port;
+      default = 3011;
+      description = "Loopback TCP port for Datasette.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -198,6 +247,10 @@ in
         TANK_PATH = cfg.tankPath;
         GRAFANA_PORT = toString cfg.port;
         MCP_PORT = toString cfg.mcpPort;
+        EXPLORER_PORT = toString cfg.explorerPort;
+        EXPLORER_SAMPLE = toString cfg.explorerSample;
+        EXPLORER_REFRESH_HOURS = toString cfg.explorerRefreshHours;
+        DATASETTE_PORT = toString cfg.datasettePort;
         SCAN_INTERVAL = cfg.scanInterval;
         AI_EXTRACT = if cfg.aiExtract then "1" else "0";
         AI_EMBED = if cfg.aiEmbed then "1" else "0";
@@ -222,7 +275,7 @@ in
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = start;
-        ExecStop = "${compose} down --remove-orphans";
+        ExecStop = "${compose} ${profiles} down --remove-orphans";
         TimeoutStartSec = "15min";
         TimeoutStopSec = "2min";
         Restart = "on-failure";

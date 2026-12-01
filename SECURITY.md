@@ -83,6 +83,26 @@ route is read-only: it cannot send input, pair devices or write firmware.
 origin as the API or put it behind a reverse proxy; use that if the browser
 profile is shared. See [`docs/peripherals.md`](docs/peripherals.md).
 
+### Index Explorer and Datasette are unauthenticated loopback services
+
+The `explorer` and `datasette` compose profiles publish
+`127.0.0.1:3010` and `127.0.0.1:3011` with no authentication. They expose
+sampled and complete extracted document text, embeddings-derived projections,
+query strings and result snippets. Anyone who can reach the loopback interface
+locally, through an SSH forward, or through a Tailscale Serve mapping can read
+that content. The explorer mounts the index read-only and Datasette reads a
+snapshot read-only, so neither can modify the pool or the live index.
+
+The snapshot duplicates the sensitive index into the `explorer-data` Docker
+volume; it usually drops the vector table, but the snapshot is still a full
+copy of the chunk text and metadata. Treat that volume like the index database
+itself.
+
+**Decision:** accepted for loopback-only use, matching the unauthenticated MCP
+endpoint. If you expose either port beyond the host, put an authenticating
+reverse proxy in front, or disable `datasetteEnable` and `explorerEnable` when
+the views are not needed. See [`docs/index-explorer.md`](docs/index-explorer.md).
+
 ### xrdp and the firewall
 
 `xrdp` listens on `*:3389`, and `networking.firewall.allowedTCPPorts` includes

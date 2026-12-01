@@ -45,7 +45,16 @@ chmod 0644 "$dst/secrets/grafana_admin_password"
 
 printf 'Starting tank-index (Grafana: http://127.0.0.1:%s/)\n' \
   "${GRAFANA_PORT:-3000}"
-if command -v project-up >/dev/null 2>&1; then
+if [ "${EXPLORER:-0}" = "1" ] || [ "${DATASETTE:-0}" = "1" ]; then
+  # project-up does not take compose profiles, so call compose directly.
+  profile_args=(--profile explorer)
+  if [ "${DATASETTE:-0}" = "1" ]; then
+    profile_args+=(--profile datasette)
+  fi
+  printf 'Including profiles: %s\n' "${profile_args[*]}"
+  docker compose --project-directory "$dst" -f "$dst/compose.yaml" \
+    "${profile_args[@]}" up -d --build --remove-orphans
+elif command -v project-up >/dev/null 2>&1; then
   project-up tank-index
 else
   docker compose --project-directory "$dst" -f "$dst/compose.yaml" \

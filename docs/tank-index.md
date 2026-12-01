@@ -1,19 +1,23 @@
 # Tank file index
 
 A read-only index of `/mnt/tank` with metadata, extracted text, local
-multilingual embeddings, Prometheus metrics, Grafana dashboards and an MCP
-server for LLM agents. The stack runs as the Docker project `tank-index` under
-`/var/lib/projects`.
+multilingual embeddings, Prometheus metrics, Grafana dashboards, an MCP server
+for LLM agents, and a visualisation lab for the chunks and embeddings. The
+stack runs as the Docker project `tank-index` under `/var/lib/projects`.
 
 ```text
 /mnt/tank ──ro──► indexer ──/metrics──► Prometheus ──► Grafana :3000
                     │  │
                     │  └── FTS5 + sqlite-vec (index-data volume)
                     │
-                    └──/api/ai/*──► mcp (Streamable HTTP) ──► socat :9109
-                                                             │
-                                                             ▼
-                                                     OpenCode / Claude
+                    ├──/api/ai/*──► mcp (Streamable HTTP) ──► socat :9109
+                    │                                          │
+                    │                                          ▼
+                    │                                  OpenCode / Claude
+                    │
+                    └── explorer :3010 ──► projector, clusters, chunks,
+                        │                 retrieval comparison, traces
+                        └── Datasette :3011 (SQL snapshot)
 ```
 
 `myTankIndex` is enabled in `configuration.nix`. `nixos-rebuild switch`
@@ -39,6 +43,13 @@ myTankIndex = {
   aiHardlinkDedupe = true;
   aiReport = true;
   aiMaxFileMB = 100;
+  # Visualisation lab and generic SQL browser, both on loopback.
+  explorerEnable = true;
+  explorerPort = 3010;
+  explorerSample = 12000;
+  explorerRefreshHours = 24;
+  datasetteEnable = true;
+  datasettePort = 3011;
   # Optional: call OCR Lab for page OCR; Tesseract stays the fallback.
   # aiOcrProvider = "ocrlab";
   # aiOcrUrl = "http://ocr-lab:8790";
@@ -299,15 +310,49 @@ still cannot traverse the directory.
 From the Mac, forward both ports:
 
 ```bash
-ssh -N -L 3000:127.0.0.1:3000 -L 9109:127.0.0.1:9109 nixos@192.168.178.5
+ssh -N -L 3000:127.0.0.1:3000 -L 3010:127.0.0.1:3010 \
+  -L 3011:127.0.0.1:3011 -L 9109:127.0.0.1:9109 nixos@192.168.178.5
 ```
 
-Then use `http://127.0.0.1:3000/` and `http://127.0.0.1:9109/mcp`. For phone
+Then use `http://127.0.0.1:3000/`, `http://127.0.0.1:3010/`,
+`http://127.0.0.1:3011/` and `http://127.0.0.1:9109/mcp`. For phone
 or remote access, use Tailscale Serve rather than opening a firewall port.
 
-Prometheus, the indexer, MCP and the MCP proxy's backend leg are on the
-`internal: true` network with no egress. Grafana and the socat proxy are the
-only containers with an `edge` attachment; both publish on `127.0.0.1` only.
+Prometheus, the indexer, MCP, the explorer and Datasette are on the
+`internal: true` network with no egress. Grafana, the MCP proxy, the explorer
+proxy and the Datasette proxy are the only containers with an `edge`
+attachment; all publish on `127.0.0.1` only.
+
+## Visualisation and comparison views
+
+The `explorer` profile adds a lab on <http://127.0.0.1:3010/> for the three
+questions the search API cannot show: the shape of the embedding space, the
+contents of the chunks, and why a query ranked what it did.
+
+| Page | What it shows |
+| --- | --- |
+| `/` | Overview, build status and a “which view should I use?” chooser |
+| `/projector` | PCA/UMAP/t-SNE 2D/3D sample, colouring, filtering, neighbours |
+| `/clusters` | HDBSCAN clusters with c-TF-IDF terms and representatives |
+| `/chunks` | Complete-index FTS5 browser with a per-document reader |
+| `/retrieval` | BM25, vector distance and RRF fusion for one query |
+| `/traces` | Stored queries with timings and all three rankings |
+| `/export` | TensorFlow Projector TSVs, Nomic Atlas JSONL, CSV |
+
+The `datasette` profile adds a generic SQL browser on
+<http://127.0.0.1:3011/> over a consistent snapshot of the index. It supports
+canned queries (chunk search, coverage, scan history) and arbitrary SELECTs,
+which makes it the best escape hatch when no purpose-built view fits.
+
+The atlas is a deterministic, folder-stratified sample (12,000 chunks by
+default), rebuilt in the background when the index changes or every 24 hours.
+The chunk browser and Datasette always cover the complete index. See
+[`docs/index-explorer.md`](index-explorer.md) for the architecture, API,
+roadmap and limitations.
+
+Both services sit on the internal Docker network with no egress; only their
+`socat` proxies publish `127.0.0.1` ports. The index database is mounted
+read-only into the explorer, and the snapshot volume is read-only for Datasette.
 
 ## MCP tools
 
@@ -380,6 +425,7 @@ PY
 | `GET /api/ai/coverage/files?state=&order=&limit=&offset=` | Per-file drill-down |
 | `GET /api/ai/tuning` | Data-driven indexing recommendations |
 | `GET /api/ai/search?q=&mode=&limit=&path=&ext=` | Hybrid, text, semantic or metadata search |
+| `GET /api/ai/explain?q=&limit=&path=&ext=` | Text, semantic and fused rankings with raw BM25/distance scores |
 | `GET /api/ai/file?path=&start=&count=` | Extracted chunks or raw text fallback |
 | `GET /api/ai/file-info?path=` | Metadata and extraction status |
 | `GET /api/ai/list?path=&limit=` | Direct directory children |

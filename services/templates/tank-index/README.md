@@ -1,20 +1,26 @@
 # tank-index
 
 A read-only index of `/mnt/tank` with metadata, extracted text, local
-multilingual embeddings, Prometheus metrics, provisioned Grafana dashboards and
-an MCP server for LLM agents.
+multilingual embeddings, Prometheus metrics, provisioned Grafana dashboards, an
+MCP server for LLM agents, and optional visualisation/Datasette profiles.
 
 ```text
 /mnt/tank ──ro──► indexer ──/metrics──► prometheus ──► grafana :3000
                     │  │
                     │  └── FTS5 + sqlite-vec (index-data volume)
                     │
-                    └──/api/ai/*──► mcp :9109 ──► socat :9109
+                    ├──/api/ai/*──► mcp :9109 ──► socat :9109
+                    │
+                    └── explorer :3010 ──► projector, clusters, chunks,
+                        │                 retrieval comparison, traces
+                        └── datasette :3011 (SQL snapshot)
 ```
 
 The indexer never writes to the pool. See
 [`docs/tank-index.md`](../../../docs/tank-index.md) for extraction formats,
-security, metrics, MCP registration and tuning.
+security, metrics, MCP registration and tuning, and
+[`docs/index-explorer.md`](../../../docs/index-explorer.md) for the
+visualisation views and roadmap.
 
 ## Quick start with the NixOS module
 
@@ -22,7 +28,8 @@ security, metrics, MCP registration and tuning.
 and enables `myTankIndex`, so `nixos-rebuild switch` installs and starts the
 stack. Open <http://127.0.0.1:3000/> and log in as `admin` with the password
 from `/var/lib/projects/tank-index/secrets/grafana_admin_password`. MCP is at
-`http://127.0.0.1:9109/mcp`.
+`http://127.0.0.1:9109/mcp`. Index Explorer is at <http://127.0.0.1:3010/> and
+Datasette at <http://127.0.0.1:3011/> when their options are enabled.
 
 ## Quick start without the module
 
@@ -34,6 +41,19 @@ sudo project-logs tank-index
 Then open <http://127.0.0.1:3000/>. The provisioned dashboards include
 **Tank file index**, **Tank AI index**, **Tank AI coverage** and
 **Tank AI SQL**.
+
+The explorer and Datasette are compose profiles, so a manual install keeps them
+off unless requested:
+
+```bash
+sudo env EXPLORER=1 DATASETTE=1 services/templates/tank-index/install.sh
+# or, for an existing project directory:
+cd /var/lib/projects/tank-index
+sudo docker compose --profile explorer --profile datasette up -d --build
+```
+
+Index Explorer: <http://127.0.0.1:3010/>. Datasette:
+<http://127.0.0.1:3011/>.
 
 ## MCP
 
@@ -67,6 +87,7 @@ Tools: `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
 | `GET /api/ai/coverage/files?state=&order=&limit=&offset=` | Per-file drill-down |
 | `GET /api/ai/tuning` | Data-driven tuning recommendations |
 | `GET /api/ai/search?q=&mode=&limit=` | Hybrid/text/semantic/metadata search |
+| `GET /api/ai/explain?q=&limit=&path=&ext=` | Text/vector/hybrid rankings with raw scores |
 | `GET /api/ai/file?path=&start=&count=` | Extracted chunks or raw text |
 | `GET /api/ai/file-info?path=` | Metadata and extraction status |
 | `GET /api/ai/list?path=&limit=` | Directory listing |
@@ -85,6 +106,10 @@ on that network to query it. MCP is the published loopback endpoint.
 | `TANK_PATH` | `/mnt/tank` | Host path mounted read-only at `/tank` |
 | `GRAFANA_PORT` | `3000` | Loopback port for Grafana |
 | `MCP_PORT` | `9109` | Loopback port for MCP |
+| `EXPLORER_PORT` | `3010` | Loopback port for Index Explorer (profile `explorer`) |
+| `EXPLORER_SAMPLE` | `12000` | Embedded chunks in the projection sample |
+| `EXPLORER_REFRESH_HOURS` | `24` | Automatic atlas rebuild interval |
+| `DATASETTE_PORT` | `3011` | Loopback port for Datasette (profile `datasette`) |
 | `SCAN_INTERVAL` | `12h` | Time between full metadata scans |
 | `AI_ENABLE` | `1` | Master switch for the AI pass |
 | `AI_EXTRACT` | `1` | Extract content and metadata |

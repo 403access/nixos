@@ -1300,6 +1300,44 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, result)
             return
 
+        if path == "/api/ai/explain":
+            if not AI.enabled:
+                self._json(503, {"error": "AI indexing is disabled"})
+                return
+            query = parse_qs(parsed.query)
+            needle = query.get("q", [""])[0].strip()
+            try:
+                limit = int(query.get("limit", ["10"])[0])
+            except ValueError:
+                limit = 10
+            try:
+                prefix = _relative_path(query.get("path", [""])[0])
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            extensions = [
+                value.strip()
+                for value in query.get("ext", [""])[0].split(",")
+                if value.strip()
+            ]
+            try:
+                con = self._connect()
+                try:
+                    result = ai_search.explain(
+                        con, needle, AI, limit, prefix, extensions,
+                        ROOT_LABEL,
+                    )
+                finally:
+                    con.close()
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            except sqlite3.Error as exc:
+                self._json(503, {"error": str(exc)})
+                return
+            self._json(200, result)
+            return
+
         if path == "/api/ai/file":
             if not AI.enabled:
                 self._json(503, {"error": "AI indexing is disabled"})

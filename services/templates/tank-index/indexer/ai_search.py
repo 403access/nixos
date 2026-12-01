@@ -1202,6 +1202,237 @@ def search(
     return _result_payload(query, mode, results, con, cfg, root_label)
 
 
+def explain(
+    con: sqlite3.Connection,
+    query: str,
+    cfg: AISettings,
+    limit: int = 10,
+    path_prefix: str = "",
+    extensions: Optional[list[str]] = None,
+    root_label: str = "/mnt/tank",
+):
+    """Return the text, semantic and fused rankings side by side.
+
+    ``search`` only exposes the fused result list.  The index explorer needs
+    the individual rankings, their raw scores (BM25 for FTS, distance for
+    sqlite-vec) and the RRF contributions so the three retrieval strategies can
+    be compared for the same query.  The fusion itself is identical to
+    ``search``: rank positions are taken before any path or extension filter,
+    exactly as in the production path.
+    """
+    limit = max(1, min(int(limit), 50))
+    extensions = [ext.lower().lstrip(".") for ext in (extensions or []) if ext]
+    terms = _terms(query)
+    if not terms:
+        raise ValueError("query must contain at least two characters")
+
+    started = time.perf_counter()
+    text_items: list[dict] = []
+    text_ms = 0.0
+    expression = _fts_expression(query)
+    if expression:
+        clauses, params = _filter_sql(path_prefix, extensions)
+        where = " AND ".join(["chunks_fts MATCH ?"] + clauses)
+        t0 = time.perf_counter()
+        rows = con.execute(
+            """
+            SELECT c.id, c.path, c.chunk_index,
+                   bm25(chunks_fts) AS bm25,
+                   snippet(chunks_fts, 0, '[', ']', '…', 20) AS snippet
+              FROM chunks_fts
+              JOIN chunks c ON c.id = chunks_fts.rowid
+             WHERE %s
+             ORDER BY bm25
+             LIMIT ?
+            """ % where,
+            [expression] + params + [cfg.fts_candidates],
+        ).fetchall()
+        text_ms = (time.perf_counter() - t0) * 1000.0
+        for position, row in enumerate(rows, start=1):
+            text_items.append({
+                "chunk_id": row["id"],
+                "relative_path": row["path"],
+                "chunk": row["chunk_index"],
+                "rank": position,
+                "bm25": round(float(row["bm25"]), 6),
+                "snippet": row["snippet"] or "",
+            })
+
+    semantic_items: list[dict] = []
+    semantic_ms = 0.0
+    semantic_error = None
+    semantic_available = bool(cfg.embed and VEC_AVAILABLE)
+    if semantic_available:
+        try:
+            query_vector = embed_query(query, cfg)
+            import sqlite_vec
+
+            t0 = time.perf_counter()
+            rows = con.execute(
+                """
+                SELECT rowid, distance
+                  FROM chunk_vectors
+                 WHERE embedding MATCH ? AND k = ?
+                 ORDER BY distance
+                """,
+                (
+                    sqlite_vec.serialize_float32(query_vector.tolist()),
+                    max(limit * 10, cfg.vec_candidates),
+                ),
+            ).fetchall()
+            ids = [row["rowid"] for row in rows]
+            meta = {}
+            if ids:
+                marks = ",".join("?" for _ in ids)
+                meta = {
+                    row["id"]: row
+                    for row in con.execute(
+                        """SELECT id, path, chunk_index FROM chunks
+                            WHERE id IN (%s)""" % marks,
+                        ids,
+                    )
+                }
+            for position, row in enumerate(rows, start=1):
+                info = meta.get(row["rowid"])
+                if not info:
+                    continue
+                if path_prefix and not info["path"].startswith(
+                    path_prefix.rstrip("/") + "/"
+                ):
+                    continue
+                if extensions and (
+                    info["path"].rsplit(".", 1)[-1].lower() not in extensions
+                ):
+                    continue
+                text_row = con.execute(
+                    "SELECT text FROM chunks_fts WHERE rowid = ?",
+                    (row["rowid"],),
+                ).fetchone()
+                text = text_row["text"] if text_row else ""
+                semantic_items.append({
+                    "chunk_id": row["rowid"],
+                    "relative_path": info["path"],
+                    "chunk": info["chunk_index"],
+                    "rank": position,
+                    "distance": round(float(row["distance"]), 6),
+                    "snippet": _make_snippet(text, terms, cfg),
+                })
+            semantic_ms = (time.perf_counter() - t0) * 1000.0
+        except Exception as exc:  # noqa: BLE001 - report instead of 500
+            LOG.warning("explain: semantic search failed: %s", exc)
+            semantic_available = False
+            semantic_error = str(exc)
+
+    k = max(cfg.rrf_k, 1)
+    candidates: dict[int, dict] = {}
+    for item in text_items:
+        entry = candidates.setdefault(item["chunk_id"], {})
+        entry["fts_rank"] = item["rank"]
+        entry.update({
+            "relative_path": item["relative_path"],
+            "chunk": item["chunk"],
+            "snippet": item["snippet"],
+            "bm25": item["bm25"],
+        })
+    for item in semantic_items:
+        entry = candidates.setdefault(item["chunk_id"], {})
+        entry["vec_rank"] = item["rank"]
+        entry.setdefault("relative_path", item["relative_path"])
+        entry.setdefault("chunk", item["chunk"])
+        entry.setdefault("snippet", item["snippet"])
+        entry["distance"] = item["distance"]
+
+    fused = []
+    for chunk_id, entry in candidates.items():
+        fts_rank = entry.get("fts_rank")
+        vec_rank = entry.get("vec_rank")
+        score = 0.0
+        if fts_rank:
+            score += 1.0 / (k + fts_rank)
+        if vec_rank:
+            score += 1.0 / (k + vec_rank)
+        fused.append({
+            "chunk_id": chunk_id,
+            "relative_path": entry["relative_path"],
+            "chunk": entry["chunk"],
+            "snippet": entry["snippet"],
+            "score": round(score, 6),
+            "fts_rank": fts_rank,
+            "vec_rank": vec_rank,
+            "bm25": entry.get("bm25"),
+            "distance": entry.get("distance"),
+        })
+    fused.sort(key=lambda item: (-item["score"], item["chunk_id"]))
+
+    def decorate(items):
+        paths = sorted({item["relative_path"] for item in items[:limit]})
+        file_meta = {}
+        if paths:
+            for start in range(0, len(paths), 400):
+                batch = paths[start:start + 400]
+                marks = ",".join("?" for _ in batch)
+                for row in con.execute(
+                    """SELECT path, size, mtime, ext FROM files
+                        WHERE path IN (%s)""" % marks,
+                    batch,
+                ):
+                    file_meta[row["path"]] = row
+        output = []
+        for position, original in enumerate(items[:limit], start=1):
+            item = dict(original)
+            meta = file_meta.get(item["relative_path"])
+            item["rank"] = position
+            item["path"] = _path_label(item["relative_path"], root_label)
+            item["size"] = meta["size"] if meta else None
+            item["mtime"] = meta["mtime"] if meta else None
+            item["ext"] = meta["ext"] if meta else None
+            output.append(item)
+        return output
+
+    text_top = text_items[:limit]
+    semantic_top = semantic_items[:limit]
+    hybrid_top = fused[:limit]
+    text_ids = {item["chunk_id"] for item in text_top}
+    semantic_ids = {item["chunk_id"] for item in semantic_top}
+    hybrid_ids = {item["chunk_id"] for item in hybrid_top}
+    total = con.execute("SELECT COUNT(*) AS count FROM chunks").fetchone()["count"]
+    embedded = con.execute(
+        "SELECT COUNT(*) AS count FROM chunks WHERE embedded = 1"
+    ).fetchone()["count"]
+
+    return {
+        "query": query,
+        "mode": "explain",
+        "root": root_label,
+        "limit": limit,
+        "rrf_k": k,
+        "chunks_total": total,
+        "chunks_embedded": embedded,
+        "semantic_available": semantic_available,
+        "semantic_error": semantic_error,
+        "timings": {
+            "text_ms": round(text_ms, 3),
+            "semantic_ms": round(semantic_ms, 3),
+            "total_ms": round((time.perf_counter() - started) * 1000.0, 3),
+        },
+        "modes": {
+            "text": decorate(text_items),
+            "semantic": decorate(semantic_items),
+            "hybrid": decorate(fused),
+        },
+        "candidates": {
+            "text": len(text_items),
+            "semantic": len(semantic_items),
+            "hybrid": len(fused),
+        },
+        "overlap": {
+            "text_semantic": len(text_ids & semantic_ids),
+            "hybrid_from_text": len(hybrid_ids & text_ids),
+            "hybrid_from_semantic": len(hybrid_ids & semantic_ids),
+        },
+    }
+
+
 def _result_payload(query, mode, results, con, cfg, root_label):
     total = con.execute("SELECT COUNT(*) AS count FROM chunks").fetchone()["count"]
     embedded = con.execute(

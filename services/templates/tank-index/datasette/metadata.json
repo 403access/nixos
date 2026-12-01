@@ -1,0 +1,33 @@
+{
+  "title": "Tank index snapshot",
+  "description": "Read-only, point-in-time snapshot of the tank index SQLite database. The live index stays read-only for every viewer; this copy is refreshed by the explorer after each atlas build.",
+  "databases": {
+    "index": {
+      "description": "Chunks, FTS5 text, embeddings (sqlite-vec), documents and file metadata. Open a table for facets and arbitrary SELECTs, or start from one of the canned queries.",
+      "queries": {
+        "Search chunks (FTS5)": {
+          "sql": "SELECT c.path, c.chunk_index, substr(f.text, 1, 600) AS text\n  FROM chunks c\n  JOIN chunks_fts f ON f.rowid = c.id\n WHERE chunks_fts MATCH :q\n LIMIT 100",
+          "params": ["q"]
+        },
+        "Chunks per top folder": {
+          "sql": "SELECT f.top AS folder,\n       COUNT(*) AS chunks,\n       SUM(c.embedded) AS embedded,\n       SUM(c.chars) AS chars\n  FROM chunks c\n  JOIN files f ON f.path = c.path\n GROUP BY f.top\n ORDER BY chunks DESC"
+        },
+        "Embedding coverage": {
+          "sql": "SELECT COUNT(*) AS chunks,\n       SUM(embedded) AS embedded,\n       ROUND(100.0 * SUM(embedded) / COUNT(*), 1) AS percent\n  FROM chunks"
+        },
+        "Documents by status": {
+          "sql": "SELECT status,\n       COUNT(*) AS documents,\n       SUM(chunks) AS chunks,\n       SUM(chars) AS chars\n  FROM documents\n GROUP BY status\n ORDER BY documents DESC"
+        },
+        "Largest indexed documents": {
+          "sql": "SELECT d.path, d.chunks, d.chars, f.size, f.ext\n  FROM documents d\n  JOIN files f ON f.path = d.path\n WHERE d.status = 'ok'\n ORDER BY d.chars DESC\n LIMIT 50"
+        },
+        "Scan history": {
+          "sql": "SELECT id,\n       datetime(started, 'unixepoch') AS started,\n       datetime(finished, 'unixepoch') AS finished,\n       status, files, directories, bytes, errors\n  FROM scans\n ORDER BY id DESC\n LIMIT 20"
+        },
+        "Files by extension": {
+          "sql": "SELECT ext,\n       COUNT(*) AS files,\n       SUM(size) AS bytes\n  FROM files\n WHERE is_dir = 0 AND is_symlink = 0\n GROUP BY ext\n ORDER BY files DESC\n LIMIT 100"
+        }
+      }
+    }
+  }
+}

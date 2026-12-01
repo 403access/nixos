@@ -21,7 +21,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Logs** — parsed system and service journals with severity filters, search, follow-tail, repeat collapsing and expandable metadata.
 - **Themes** — desktop profile, GTK theme and wallpaper gallery with screenshots, details and one-click apply.
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
-- **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the indexer cannot write to the pool.
+- **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the Index Explorer compares UMAP/t-SNE/PCA projections, HDBSCAN clusters, chunk browsing and text/vector/hybrid retrieval, and Datasette offers generic SQL over a snapshot; the indexer cannot write to the pool.
 - **OCR Lab** — a CPU-first benchmark for Tesseract, OCRia, MiniCPM-OCR and Jev on the same read-only pool, with layered references, quality/quantity metrics, combination strategies, a React dashboard, a forkable visual pipeline studio with simulations/tests, Docusaurus docs and a marketing site.
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
 - **Peripherals** — Logitech receiver details, paired devices, battery, signal strength, and firmware, read over HID++.
@@ -79,6 +79,11 @@ myTankIndex = {
   aiOcr = true;         # slowest phase; set false to finish text/docs sooner
   aiSensitiveFilter = true;
   aiMaxFileMB = 100;
+  explorerEnable = true;   # projector, clusters, chunks, retrieval lab
+  explorerPort = 3010;
+  explorerSample = 12000;
+  datasetteEnable = true;  # generic SQL browser over an index snapshot
+  datasettePort = 3011;
 };
 ```
 
@@ -112,8 +117,17 @@ The tools are `tank_search`, `tank_read`, `tank_file_info`, `tank_list`,
 `tank_status`, `tank_coverage`, `tank_coverage_files` and `tank_tuning`. From the Mac, forward the ports over SSH:
 
 ```bash
-ssh -N -L 3000:127.0.0.1:3000 -L 9109:127.0.0.1:9109 nixos@192.168.178.5
+ssh -N -L 3000:127.0.0.1:3000 -L 3010:127.0.0.1:3010 \
+  -L 3011:127.0.0.1:3011 -L 9109:127.0.0.1:9109 nixos@192.168.178.5
 ```
+
+For visualisation, open <http://127.0.0.1:3010/> (**Index Explorer**) to compare
+PCA/UMAP/t-SNE projections, HDBSCAN clusters, the complete-index chunk browser,
+BM25 vs vector vs hybrid retrieval, and logged query traces. Open
+<http://127.0.0.1:3011/> (**Datasette**) for generic SQL and canned queries over
+a consistent snapshot. Both are loopback-only and run on the same read-only
+index. See [docs/index-explorer.md](docs/index-explorer.md) for the roadmap,
+view comparison and operations.
 
 See [docs/tank-index.md](docs/tank-index.md) for extraction formats, metrics,
 the internal API, MCP registration, tuning and troubleshooting.
@@ -493,7 +507,10 @@ sandbox/agent-base/        Docker-capable agent image (Containerfile)
 sandbox/agents/opencode/   OpenCode + git + Mailr project profile
 services/                  Isolated Docker project services (project-up/down)
 services/templates/tank-index/  Read-only tank index, Prometheus, Grafana, MCP
+services/templates/tank-index/explorer/   Projections, chunks, retrieval lab, traces
+services/templates/tank-index/datasette/  Generic SQL browser over a snapshot
 tank-index.nix             NixOS module: deploy the tank index stack at boot
+docs/index-explorer.md     Visualisation lab: views, build, roadmap, limitations
 services/templates/harness/  Harness (gitness) server + private rootless pipeline daemon
 harness.nix                NixOS module: deploy Harness on 127.0.0.1:3001
 docs/harness.md            Harness: endpoints, isolation model, pipelines, backup

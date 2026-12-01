@@ -10,9 +10,11 @@ they use the KVM microVMs from `mySandbox`.
   example/
     compose.yaml
     data/            # bind mounts, owned by the service user
-  tank-index/        # read-only tank index, Prometheus, Grafana, MCP
+  tank-index/        # read-only tank index, Prometheus, Grafana, MCP, explorer
     compose.yaml
     indexer/
+    explorer/        # projected atlas, chunk browser, retrieval lab, traces
+    datasette/       # generic SQL browser over an index snapshot
     grafana/
     prometheus/
     secrets/         # generated Grafana admin password, never committed
@@ -39,8 +41,14 @@ Docker rewrites its storage constantly.
 module (`tank-index.nix`), so it normally needs no manual step. It mounts
 `/mnt/tank` read-only, indexes metadata and extracted content, builds local
 embeddings, and exposes Grafana on `127.0.0.1:3000` and MCP on
-`127.0.0.1:9109`. See [`docs/tank-index.md`](../docs/tank-index.md) for the
-formats, metrics, MCP tools, password location and manual commands.
+`127.0.0.1:9109`. Two optional compose profiles add comparison views on the
+same index: **Index Explorer** on `127.0.0.1:3010` (PCA/UMAP/t-SNE projector,
+HDBSCAN clusters, complete-index chunk browser, text/vector/hybrid retrieval
+comparison and query traces) and **Datasette** on `127.0.0.1:3011` (generic SQL
+over a consistent snapshot). See [`docs/tank-index.md`](../docs/tank-index.md)
+for the formats, metrics, MCP tools, password location and manual commands, and
+[`docs/index-explorer.md`](../docs/index-explorer.md) for the visualisation
+roadmap and operations.
 
 ### OCR Lab
 

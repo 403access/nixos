@@ -115,6 +115,14 @@
     aiHardlinkDedupe = true;
     aiReport = true;
     aiMaxFileMB = 100;
+    # Visualisation lab: compare UMAP/t-SNE/PCA, clusters, chunk browsing,
+    # FTS/vector/hybrid retrieval and query traces against the same index.
+    explorerEnable = true;
+    explorerPort = 3010;
+    explorerSample = 12000;
+    explorerRefreshHours = 24.0;
+    datasetteEnable = true;
+    datasettePort = 3011;
   };
 
   # Harness Open Source (gitness) in Docker on 127.0.0.1:3001. Git-over-SSH is

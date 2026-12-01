@@ -221,6 +221,149 @@ services:
       - backend
       - edge
 
+  # Sampled embedding atlas, complete-index chunk browser, retrieval lab and
+  # query traces.  Reads index-data read-only through sqlite mode=ro; only the
+  # explorer-data volume is writable.  It lives on the internal backend network
+  # (for the indexer API) with no egress; explorer-proxy publishes the port.
+  explorer:
+    profiles: ["explorer"]
+    build:
+      context: .
+      dockerfile: explorer/Dockerfile
+    image: tank-index-explorer:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    pids_limit: 256
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    environment:
+      INDEX_DB: /index/index.db
+      ATLAS_DB: /data/atlas.db
+      TRACES_DB: /data/traces.db
+      SNAPSHOT_DB: /data/snapshot/index.db
+      BUILD_STATE: /data/build-state.json
+      INDEXER_URL: http://indexer:9108
+      DATASETTE_URL: http://127.0.0.1:${DATASETTE_PORT:-3011}/
+      EXPLORER_SAMPLE: ${EXPLORER_SAMPLE:-12000}
+      EXPLORER_TSNE_MAX: ${EXPLORER_TSNE_MAX:-8000}
+      EXPLORER_REFRESH_HOURS: ${EXPLORER_REFRESH_HOURS:-24}
+      EXPLORER_AUTO_BUILD: ${EXPLORER_AUTO_BUILD:-1}
+      EXPLORER_PORT: "3010"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      HOME: /tmp
+    volumes:
+      # The kernel enforces the read-only mount.  A WAL reader only needs the
+      # existing -shm/-wal files to be readable; the indexer keeps them open.
+      - index-data:/index:ro
+      - explorer-data:/data
+    depends_on:
+      indexer:
+        condition: service_started
+    networks:
+      - backend
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3010/healthz', timeout=3).read()"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  # The explorer has no egress: it lives on the internal backend and this proxy
+  # alone is attached to the edge network for the loopback port.
+  explorer-proxy:
+    profiles: ["explorer"]
+    image: docker.io/alpine/socat:1.8.0.0
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    command: ["TCP-LISTEN:3010,fork,reuseaddr", "TCP:explorer:3010"]
+    ports:
+      - "127.0.0.1:${EXPLORER_PORT:-3010}:3010"
+    depends_on:
+      explorer:
+        condition: service_started
+    networks:
+      - backend
+      - edge
+
+  # The off-the-shelf comparison: generic SQL browsing over a consistent
+  # snapshot written by the explorer.  Waits for the first snapshot instead of
+  # failing the whole project.
+  datasette:
+    profiles: ["datasette"]
+    build:
+      context: ./datasette
+    image: tank-index-datasette:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      HOME: /tmp
+    command: ["/entrypoint.sh"]
+    volumes:
+      - explorer-data:/data:ro
+      - ./datasette/metadata.json:/etc/datasette/metadata.json:ro
+    depends_on:
+      explorer:
+        condition: service_started
+    networks:
+      - backend
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3011/', timeout=3).read()"
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  datasette-proxy:
+    profiles: ["datasette"]
+    image: docker.io/alpine/socat:1.8.0.0
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    command: ["TCP-LISTEN:3011,fork,reuseaddr", "TCP:datasette:3011"]
+    ports:
+      - "127.0.0.1:${DATASETTE_PORT:-3011}:3011"
+    depends_on:
+      datasette:
+        condition: service_started
+    networks:
+      - backend
+      - edge
+
 networks:
   backend:
     internal: true
@@ -232,6 +375,7 @@ volumes:
   report-data:
   prometheus-data:
   grafana-data:
+  explorer-data:
 
 secrets:
   grafana_admin_password:

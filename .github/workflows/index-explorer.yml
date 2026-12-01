@@ -1,0 +1,55 @@
+name: Index Explorer
+
+on:
+  push:
+    paths:
+      - 'services/templates/tank-index/**'
+      - '.github/workflows/index-explorer.yml'
+  pull_request:
+    paths:
+      - 'services/templates/tank-index/**'
+      - '.github/workflows/index-explorer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python tests and JavaScript syntax
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: services/templates/tank-index/indexer:services/templates/tank-index/explorer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: services/templates/tank-index/explorer/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r services/templates/tank-index/explorer/requirements.txt httpx
+
+      - name: Unit and API tests
+        run: |
+          python -m unittest discover \
+            -s services/templates/tank-index/explorer/tests -v
+
+      - name: Python syntax
+        run: |
+          python -m py_compile \
+            services/templates/tank-index/indexer/ai_search.py \
+            services/templates/tank-index/indexer/app.py \
+            services/templates/tank-index/explorer/*.py
+
+      - name: JavaScript syntax
+        run: |
+          for file in services/templates/tank-index/explorer/static/*.js; do
+            node --check "$file"
+          done
