@@ -179,7 +179,9 @@ docker exec -i tank-index-indexer-1 \
   overlap, at most 500 chunks per file) and written to SQLite FTS5.
 - The embedding worker runs behind extraction, using the local
   `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` model
-  (384 dimensions). Vectors live in the `sqlite-vec` virtual table.
+  (384 dimensions). Vectors live in the `sqlite-vec` virtual table. Its queue
+  is normally near zero because embedding is much faster than extraction; see
+  [Reading the worker and queue panels](#reading-the-worker-and-queue-panels).
 - A container restart or host reboot does not force a full rescan when the
   last one was recent. Extracted documents and vectors survive in the
   `index-data` volume.
@@ -200,8 +202,8 @@ are documented in the previous version; the AI additions are:
 | `tank_index_chunks_embedded` | Chunks with a vector |
 | `tank_index_ai_extract_queue` | Documents waiting for extraction |
 | `tank_index_ai_embed_queue` | Chunks waiting for embedding |
-| `tank_index_ai_extract_running` | 1 while the extractor is active |
-| `tank_index_ai_embed_running` | 1 while the embedder is active |
+| `tank_index_ai_extract_running` | Instantaneous flag: 1 while a batch is being processed |
+| `tank_index_ai_embed_running` | Instantaneous flag: 1 during a short embedding burst |
 | `tank_index_ai_ocr_documents` | Documents that used OCR |
 | `tank_index_ai_vector_store` | 1 when sqlite-vec is loaded |
 | `tank_index_ai_model_info{model,dim}` | Embedding model metadata |
@@ -237,6 +239,36 @@ Dashboards:
 - **Tank → Tank AI SQL** — direct read-only SQL against the aggregate report
   database (folder/extension/file-type coverage, tuning candidates, largest
   pending files, skip reasons, hard-link candidates and scan history).
+
+### Reading the worker and queue panels
+
+The extractor and embedder are separate stages, and their queues count
+different things:
+
+| Panel / metric | Unit | Meaning |
+| --- | --- | --- |
+| `tank_index_ai_extract_queue` / **extract queue** | documents | Files still waiting to be parsed, OCR'd or probed for metadata |
+| `tank_index_ai_embed_queue` / **embed queue** | chunks | Text chunks produced by extraction that do not yet have a vector |
+| `tank_index_ai_extract_running` | 0/1 | Instantaneous: a document batch is being processed |
+| `tank_index_ai_embed_running` | 0/1 | Instantaneous: an embedding burst is in progress |
+| `tank_index_ai_embedded_total` | counter | Cumulative chunks embedded; use `rate()` for throughput |
+
+A **high extract queue with an embed queue near zero is the normal steady
+state**. Extraction is the slow stage: OCR, PDF rendering, Office parsing and
+media probing take seconds per document, while the embedder drains each new
+batch in a burst much shorter than Prometheus' 60-second scrape. The Workers
+panel therefore usually reads **extractor running / embedder idle** even when
+embedding is keeping up. Watch **AI work queues** and **Chunks and
+embeddings**, or `rate(tank_index_ai_embedded_total[5m])`, for actual progress.
+
+The reverse shape — a small extract queue with a persistently rising embed
+queue — would mean the embedder is the bottleneck. A high extract queue that
+does not decrease over hours, combined with stalled `ai_extracted_total`, points
+at a stuck extractor or a single very slow file; check the per-file drill-down
+and `docker logs tank-index-indexer-1`.
+
+The gauges are deliberately instantaneous. If you need a historical view,
+derive activity from the counters instead of the flags.
 
 ### Coverage views
 

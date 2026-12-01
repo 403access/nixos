@@ -896,12 +896,14 @@ def build_metrics() -> bytes:
                     lines, "tank_index_ai_embed_queue",
                     ai_status["chunks_pending_embedding"],
                 )
-                _help(lines, "tank_index_ai_extract_running", "gauge", "1 while extracting content.")
+                _help(lines, "tank_index_ai_extract_running", "gauge",
+                      "Instantaneous: 1 while an extraction batch runs; see tank_index_ai_extract_queue for the backlog.")
                 _metric(
                     lines, "tank_index_ai_extract_running",
                     1 if _AI_EXTRACT_RUNNING.is_set() else 0,
                 )
-                _help(lines, "tank_index_ai_embed_running", "gauge", "1 while embedding chunks.")
+                _help(lines, "tank_index_ai_embed_running", "gauge",
+                      "Instantaneous: 1 during a short embedding burst; see tank_index_ai_embed_queue for the backlog.")
                 _metric(
                     lines, "tank_index_ai_embed_running",
                     1 if _AI_EMBED_RUNNING.is_set() else 0,

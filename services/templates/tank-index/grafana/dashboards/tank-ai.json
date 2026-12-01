@@ -639,7 +639,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "1 while the extractor or embedder is doing work.",
+      "description": "Instantaneous worker flags, not a backlog. Extraction normally runs continuously while the embed queue stays near zero because embedding is much faster; the embedder drains batches in bursts shorter than the 60s scrape. Watch AI work queues, Chunks and embeddings, or rate(tank_index_ai_embedded_total[5m]) for real progress.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -725,7 +725,7 @@
           "refId": "B"
         }
       ],
-      "title": "Workers",
+      "title": "Workers (instant)",
       "type": "stat"
     },
     {
