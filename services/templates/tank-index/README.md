@@ -39,8 +39,8 @@ sudo project-logs tank-index
 ```
 
 Then open <http://127.0.0.1:3000/>. The provisioned dashboards include
-**Tank file index**, **Tank AI index**, **Tank AI coverage** and
-**Tank AI SQL**.
+**Tank file index**, **Tank AI index**, **Tank AI coverage**, **Tank AI stack**
+and **Tank AI SQL**.
 
 The explorer and Datasette are compose profiles, so a manual install keeps them
 off unless requested:

@@ -28,7 +28,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import atlas
@@ -719,6 +719,55 @@ def api_status() -> dict:
             "datasette_url": DATASETTE_URL,
         },
     }
+
+
+@app.get("/metrics")
+def metrics() -> PlainTextResponse:
+    """Prometheus metrics for the explorer itself (small and cheap)."""
+    state = atlas.atlas_status(ATLAS_DB)
+    build = _read_state()
+    now = time.time()
+    built = float(state.get("built_at") or 0)
+    finished = float(build.get("finished_at") or 0)
+
+    lines: list[str] = []
+
+    def add(name: str, value, description: str, metric_type: str = "gauge") -> None:
+        lines.append("# HELP %s %s" % (name, description))
+        lines.append("# TYPE %s %s" % (name, metric_type))
+        lines.append("%s %s" % (name, value))
+
+    add("tank_explorer_up", 1, "1 while the explorer HTTP server is running.")
+    add(
+        "tank_explorer_atlas_available",
+        1 if state.get("available") else 0,
+        "1 when a built atlas is present.",
+    )
+    add("tank_explorer_atlas_sample", int(state.get("sample") or 0),
+        "Chunks in the sampled atlas.")
+    add("tank_explorer_atlas_clusters", int(state.get("clusters") or 0),
+        "Non-noise clusters in the atlas.")
+    add("tank_explorer_atlas_noise", int(state.get("noise") or 0),
+        "Noise points in the atlas.")
+    add("tank_explorer_atlas_built_timestamp_seconds", built,
+        "Unix time of the last successful atlas build.")
+    add("tank_explorer_atlas_age_seconds", max(0.0, now - built) if built else 0,
+        "Age of the current atlas in seconds.")
+    add("tank_explorer_source_chunks", int(state.get("chunks_total") or 0),
+        "Index chunks recorded when the atlas was built.")
+    add("tank_explorer_source_embedded", int(state.get("chunks_embedded") or 0),
+        "Embedded index chunks recorded when the atlas was built.")
+    add("tank_explorer_build_running", 1 if build.get("running") else 0,
+        "1 while an atlas rebuild is running.")
+    add("tank_explorer_build_fraction", float(build.get("fraction") or 0.0),
+        "Progress of the current or last atlas build, 0 to 1.")
+    add("tank_explorer_build_last_success_timestamp_seconds", finished,
+        "Unix time of the last completed atlas build.")
+    add("tank_explorer_build_failed", 1 if build.get("status") == "error" else 0,
+        "1 when the last atlas build failed.")
+    add("tank_explorer_traces_total", store.count_traces(TRACES_DB),
+        "Stored retrieval traces.")
+    return PlainTextResponse("\n".join(lines) + "\n")
 
 
 @app.post("/api/rebuild")

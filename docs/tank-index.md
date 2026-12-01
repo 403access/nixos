@@ -233,12 +233,41 @@ Dashboards:
   distribution, age/size buckets, scan health.
 - **Tank → Tank AI index** — extraction/embedding queues, chunks, embedding
   progress, workers, OCR count, vector store.
+- **Tank → Tank AI stack** — one view across the whole stack: blackbox
+  liveness probes for the indexer, explorer, MCP, Datasette, Grafana and
+  Prometheus; probe latency; Prometheus scrape health and duration; indexer
+  queues, chunks and throughput; explorer atlas/build/trace state.
 - **Tank → Tank AI coverage** — coverage by folder, extension and file type,
   pending bytes/age, skip reasons, extraction/embedding rates, zero-chunk and
   orphan documents, hard-link duplication.
 - **Tank → Tank AI SQL** — direct read-only SQL against the aggregate report
   database (folder/extension/file-type coverage, tuning candidates, largest
   pending files, skip reasons, hard-link candidates and scan history).
+
+### Stack health probes
+
+Prometheus scrapes two kinds of targets in the `tank-index` project:
+
+- application metrics from the indexer (`/metrics`) and explorer (`/metrics`),
+  plus Prometheus and Grafana's own `/metrics`;
+- `blackbox-exporter` probes for endpoints that do not expose Prometheus
+  metrics: the indexer, explorer, Grafana and Prometheus HTTP health routes,
+  Datasette's root page, the MCP server and the loopback `socat` proxies.
+
+The exporter only calls service names on the internal `backend` network. It
+mounts no Docker socket, has no egress and runs with all capabilities dropped.
+The probes feed `probe_success` and `probe_duration_seconds`; the **Tank AI
+stack** dashboard combines them with `up`, queue, chunk, throughput and atlas
+metrics. A red service tile means the endpoint did not answer with HTTP 200
+(or a TCP connection failed), not that the host is down.
+
+Datasette uses a slower probe module because its first request can take tens of
+seconds while opening the 15 GB snapshot. That probe is expected to be slow
+once after a snapshot refresh; it should settle to milliseconds afterwards.
+
+The explorer exposes a small `/metrics` endpoint with atlas availability,
+sample size, cluster count, build state, source chunk counts and stored trace
+count. It deliberately avoids counting the live index on every scrape.
 
 ### Reading the worker and queue panels
 

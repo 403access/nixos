@@ -112,6 +112,17 @@ def list_traces(path: str, limit: int = 100, query: str = "") -> list[dict]:
         con.close()
 
 
+def count_traces(path: str) -> int:
+    try:
+        con = connect(path)
+        try:
+            return int(con.execute("SELECT COUNT(*) FROM traces").fetchone()[0])
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return 0
+
+
 def get_trace(path: str, trace_id: int) -> Optional[dict]:
     con = connect(path)
     try:

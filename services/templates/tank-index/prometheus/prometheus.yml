@@ -5,9 +5,83 @@ global:
 scrape_configs:
   - job_name: tank-index
     scrape_interval: 60s
-    # The metrics endpoint computes coverage joins over 1.3M files and can
+    # The metrics endpoint computes coverage joins over a large index and can
     # take several seconds on the first scrape.
     scrape_timeout: 55s
     static_configs:
       - targets: ["indexer:9108"]
     metrics_path: /metrics
+
+  - job_name: explorer
+    static_configs:
+      - targets: ["explorer:3010"]
+    metrics_path: /metrics
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["prometheus:9090"]
+
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana:3000"]
+    metrics_path: /metrics
+
+  - job_name: blackbox
+    static_configs:
+      - targets: ["blackbox:9115"]
+
+  # Liveness probes for every HTTP service in the stack.  The blackbox
+  # exporter resolves these names on the internal backend network.
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://indexer:9108/healthz
+          - http://explorer:3010/healthz
+          - http://grafana:3000/api/health
+          - http://prometheus:9090/-/healthy
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  - job_name: blackbox-http-slow
+    metrics_path: /probe
+    scrape_timeout: 50s
+    params:
+      module: [http_2xx_slow]
+    static_configs:
+      - targets:
+          - http://datasette:3011/
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  # TCP probes cover the MCP server and the socat ports that are not plain
+  # HTTP health endpoints.
+  - job_name: blackbox-tcp
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets:
+          - mcp:9109
+          - mcp-proxy:9109
+          - explorer-proxy:3010
+          - datasette-proxy:3011
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115

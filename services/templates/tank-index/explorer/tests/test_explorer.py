@@ -307,6 +307,13 @@ class ServerTests(unittest.TestCase):
         finally:
             self.server.retrieval.explain = original
 
+    def test_metrics(self) -> None:
+        response = self.client.get("/metrics")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("tank_explorer_up 1", response.text)
+        self.assertIn("tank_explorer_atlas_available", response.text)
+        self.assertIn("tank_explorer_traces_total", response.text)
+
     def test_exports(self) -> None:
         vectors = self.client.get("/export/projector.tsv")
         self.assertEqual(vectors.status_code, 200)

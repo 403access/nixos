@@ -145,6 +145,27 @@ services:
       - backend
       - edge
 
+  # Internal liveness probes for the stack.  It has no egress and no Docker
+  # socket; it only calls service names on the backend network.
+  blackbox:
+    image: docker.io/prom/blackbox-exporter:v0.25.0
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    networks:
+      - backend
+
   prometheus:
     image: docker.io/prom/prometheus:v2.55.1
     restart: unless-stopped
@@ -168,6 +189,8 @@ services:
       - prometheus-data:/prometheus
     depends_on:
       indexer:
+        condition: service_started
+      blackbox:
         condition: service_started
     networks:
       - backend

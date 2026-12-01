@@ -1,0 +1,25 @@
+# Probes for the tank-index AI stack.  The exporter runs on the internal
+# backend network with no egress and only sees service names from this compose
+# project.
+modules:
+  http_2xx:
+    prober: http
+    timeout: 8s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      valid_status_codes: [200]
+
+  # Datasette opens a 15 GB immutable snapshot; the first request after a
+  # restart can take tens of seconds, so it gets its own longer deadline.
+  http_2xx_slow:
+    prober: http
+    timeout: 40s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      valid_status_codes: [200]
+
+  tcp_connect:
+    prober: tcp
+    timeout: 5s

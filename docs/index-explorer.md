@@ -192,6 +192,7 @@ trace logging.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| `GET` | `/metrics` | Prometheus metrics for atlas/build/trace state |
 | `GET` | `/api/status` | Index counts, atlas metadata, build state |
 | `POST` | `/api/rebuild?sample=&methods=` | Start a background rebuild |
 | `GET` | `/api/atlas/points?method=&top=&category=&ext=&cluster=&q=` | Projected points and metadata |
@@ -210,6 +211,9 @@ trace logging.
 | `GET` | `/export/atlas.jsonl` | Text+metadata JSONL for Nomic Atlas |
 | `GET` | `/export/chunks.csv` | Coordinates and metadata as CSV |
 
+Prometheus scrapes the explorer's `/metrics` endpoint and blackbox probes its
+`/healthz`; both feed the **Tank AI stack** dashboard in Grafana.
+
 The retrieval view uses the indexer's `GET /api/ai/explain?q=` endpoint. It is
 the same fusion code as `/api/ai/search`, but returns the three rankings and
 raw scores instead of only the fused list. If the explorer talks to an older
@@ -226,6 +230,8 @@ raw BM25 and distance values are then unavailable.
 | Trace log and build state | `services/templates/tank-index/explorer/store.py` |
 | UI pages, Plotly and shared helpers | `services/templates/tank-index/explorer/static/` |
 | Compose services, profiles and loopback proxies | `services/templates/tank-index/compose.yaml` |
+| Blackbox probes for stack health | `services/templates/tank-index/blackbox/` |
+| Stack health dashboard | `services/templates/tank-index/grafana/dashboards/tank-stack.json` |
 | Datasette image and canned queries | `services/templates/tank-index/datasette/` |
 | Raw retrieval rankings for the lab | `indexer/ai_search.py` (`explain`) and `indexer/app.py` (`/api/ai/explain`) |
 | NixOS options and ports | `tank-index.nix` |
