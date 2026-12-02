@@ -84,6 +84,8 @@ myTankIndex = {
   explorerSample = 12000;
   datasetteEnable = true;  # generic SQL browser over an index snapshot
   datasettePort = 3011;
+  watchdogEnable = true;   # restart unhealthy/stuck stack services
+  watchdogCooldown = 600;
 };
 ```
 

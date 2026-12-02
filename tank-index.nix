@@ -24,6 +24,20 @@ let
     lib.optional explorerActive "--profile explorer"
     ++ lib.optional cfg.datasetteEnable "--profile datasette"
   );
+  watchdogServices = [ "indexer" "mcp" "mcp-proxy" "prometheus" "grafana" "blackbox" ]
+    ++ lib.optionals explorerActive [ "explorer" "explorer-proxy" ]
+    ++ lib.optionals cfg.datasetteEnable [ "datasette" "datasette-proxy" ];
+  watchdog = pkgs.writeShellApplication {
+    name = "tank-index-watchdog";
+    runtimeInputs = with pkgs; [
+      coreutils
+      curl
+      docker
+      docker-compose
+      python3
+    ];
+    text = builtins.readFile ./scripts/tank-index-watchdog.sh;
+  };
 
   start = pkgs.writeShellScript "tank-index-start" ''
     set -euo pipefail
@@ -229,6 +243,35 @@ in
       default = 3011;
       description = "Loopback TCP port for Datasette.";
     };
+
+    watchdogEnable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Run a small root watchdog every few minutes.  It inspects Docker
+        health, the indexer queue state and the explorer build, logs actions,
+        and restarts a container (with a cooldown) when it is unhealthy or
+        stuck.  Prometheus/Grafana remain the long-term metrics store.
+      '';
+    };
+
+    watchdogInterval = lib.mkOption {
+      type = lib.types.str;
+      default = "2min";
+      description = "systemd timer interval for the watchdog.";
+    };
+
+    watchdogCooldown = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 600;
+      description = "Seconds before the watchdog may restart the same service again.";
+    };
+
+    watchdogDryRun = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Log what the watchdog would do without restarting anything.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -280,6 +323,45 @@ in
         TimeoutStopSec = "2min";
         Restart = "on-failure";
         RestartSec = "30s";
+      };
+    };
+
+    systemd.services.tank-index-watchdog = lib.mkIf cfg.watchdogEnable {
+      description = "Watchdog for the tank-index AI stack";
+      wants = [ "tank-index.service" ];
+      after = [ "docker.service" "tank-index.service" ];
+      environment = {
+        TANK_PROJECT_DIR = projectDir;
+        TANK_COMPOSE_BIN = "${pkgs.docker-compose}/bin/docker-compose";
+        TANK_PROFILES = profiles;
+        TANK_SERVICES = lib.concatStringsSep " " watchdogServices;
+        TANK_PATH = cfg.tankPath;
+        GRAFANA_PORT = toString cfg.port;
+        MCP_PORT = toString cfg.mcpPort;
+        EXPLORER_PORT = toString cfg.explorerPort;
+        DATASETTE_PORT = toString cfg.datasettePort;
+        WATCHDOG_COOLDOWN = toString cfg.watchdogCooldown;
+        WATCHDOG_DRY_RUN = if cfg.watchdogDryRun then "1" else "0";
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        User = "root";
+        StateDirectory = "tank-index-watchdog";
+        LogsDirectory = "tank-index-watchdog";
+        ExecStart = "${watchdog}/bin/tank-index-watchdog";
+        Nice = 10;
+        PrivateTmp = true;
+        ProtectHome = true;
+        ProtectSystem = "full";
+      };
+    };
+
+    systemd.timers.tank-index-watchdog = lib.mkIf cfg.watchdogEnable {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "2min";
+        OnUnitActiveSec = cfg.watchdogInterval;
+        Unit = "tank-index-watchdog.service";
       };
     };
   };

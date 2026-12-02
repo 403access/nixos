@@ -55,6 +55,19 @@ sudo docker compose --profile explorer --profile datasette up -d --build
 Index Explorer: <http://127.0.0.1:3010/>. Datasette:
 <http://127.0.0.1:3011/>.
 
+The `tank-index-watchdog.timer` runs every two minutes, checks container
+health, the indexer queue and the explorer build, and restarts a stuck service
+with a ten-minute cooldown. Logs:
+
+```bash
+systemctl status tank-index-watchdog.timer
+journalctl -u tank-index-watchdog -n 100
+tail -f /var/log/tank-index-watchdog/watchdog.log
+```
+
+Set `WATCHDOG_DRY_RUN=1` in the watchdog environment (or use the NixOS
+`watchdogDryRun` option) to observe without restarting anything.
+
 ## MCP
 
 ```jsonc

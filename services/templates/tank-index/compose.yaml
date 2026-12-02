@@ -144,6 +144,12 @@ services:
     networks:
       - backend
       - edge
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9109"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
   # Internal liveness probes for the stack.  It has no egress and no Docker
   # socket; it only calls service names on the backend network.
@@ -165,6 +171,12 @@ services:
       - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
     networks:
       - backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9115/metrics"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
   prometheus:
     image: docker.io/prom/prometheus:v2.55.1
@@ -194,6 +206,12 @@ services:
         condition: service_started
     networks:
       - backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
 
   grafana:
     build:
@@ -243,6 +261,12 @@ services:
     networks:
       - backend
       - edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
 
   # Sampled embedding atlas, complete-index chunk browser, retrieval lab and
   # query traces.  Reads index-data read-only through sqlite mode=ro; only the
@@ -324,6 +348,12 @@ services:
     networks:
       - backend
       - edge
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 3010"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
   # The off-the-shelf comparison: generic SQL browsing over a consistent
   # snapshot written by the explorer.  Waits for the first snapshot instead of
@@ -386,6 +416,12 @@ services:
     networks:
       - backend
       - edge
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 3011"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
 networks:
   backend:

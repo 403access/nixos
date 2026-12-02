@@ -123,6 +123,10 @@
     explorerRefreshHours = 24.0;
     datasetteEnable = true;
     datasettePort = 3011;
+    # Restart unhealthy or stuck stack services with a cooldown.
+    watchdogEnable = true;
+    watchdogInterval = "2min";
+    watchdogCooldown = 600;
   };
 
   # Harness Open Source (gitness) in Docker on 127.0.0.1:3001. Git-over-SSH is

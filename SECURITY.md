@@ -103,6 +103,19 @@ endpoint. If you expose either port beyond the host, put an authenticating
 reverse proxy in front, or disable `datasetteEnable` and `explorerEnable` when
 the views are not needed. See [`docs/index-explorer.md`](docs/index-explorer.md).
 
+### tank-index watchdog has Docker control
+
+`tank-index-watchdog.service` runs as root so it can inspect Docker health and
+restart stack services through `/var/run/docker.sock`. It reads a fixed service
+list from the NixOS unit, does not accept user input and makes only loopback
+HTTP calls plus Docker API calls. The script and its Nix-built closure are
+root-equivalent if modified, like the stack's own systemd unit. The state and
+log directories are root-owned.
+
+**Decision:** accepted for a host-local operational watchdog. Disable it with
+`myTankIndex.watchdogEnable = false` if you do not want automated restarts;
+Prometheus and Grafana remain read-only observers.
+
 ### xrdp and the firewall
 
 `xrdp` listens on `*:3389`, and `networking.firewall.allowedTCPPorts` includes

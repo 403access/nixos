@@ -50,6 +50,9 @@ myTankIndex = {
   explorerRefreshHours = 24;
   datasetteEnable = true;
   datasettePort = 3011;
+  watchdogEnable = true;      # restart unhealthy/stuck services
+  watchdogInterval = "2min";
+  watchdogCooldown = 600;
   # Optional: call OCR Lab for page OCR; Tesseract stays the fallback.
   # aiOcrProvider = "ocrlab";
   # aiOcrUrl = "http://ocr-lab:8790";
@@ -200,7 +203,9 @@ are documented in the previous version; the AI additions are:
 | `tank_index_documents_total{status}` | Documents by `pending`, `ok`, `skipped`, `error` |
 | `tank_index_chunks_total` | Extracted text chunks |
 | `tank_index_chunks_embedded` | Chunks with a vector |
-| `tank_index_ai_extract_queue` | Documents waiting for extraction |
+| `tank_index_ai_extract_queue` | Documents with actionable extraction work (pending or retryable errors) |
+| `tank_index_ai_errors_retryable` | Error documents that still have retries left |
+| `tank_index_ai_errors_exhausted` | Error documents that exhausted `AI_MAX_ATTEMPTS` |
 | `tank_index_ai_embed_queue` | Chunks waiting for embedding |
 | `tank_index_ai_extract_running` | Instantaneous flag: 1 while a batch is being processed |
 | `tank_index_ai_embed_running` | Instantaneous flag: 1 during a short embedding burst |
@@ -295,6 +300,31 @@ queue — would mean the embedder is the bottleneck. A high extract queue that
 does not decrease over hours, combined with stalled `ai_extracted_total`, points
 at a stuck extractor or a single very slow file; check the per-file drill-down
 and `docker logs tank-index-indexer-1`.
+
+`extract_queue` deliberately excludes documents that have exhausted
+`AI_MAX_ATTEMPTS` (default 3). Those are permanent failures until the document
+is re-queued, so they would otherwise pin the queue above zero while both
+workers are correctly idle. They are reported separately as
+`tank_index_ai_errors_exhausted`; retryable errors are counted by
+`tank_index_ai_errors_retryable`. A worker can therefore be idle with a
+non-zero `documents.status='error'` count — that is finished work with errors,
+not pending work.
+
+Inspect the permanent failures with the coverage drill-down
+(`GET /api/ai/coverage/files?state=error`) or directly:
+
+```sql
+SELECT error, COUNT(*) FROM documents
+ WHERE status = 'error' AND attempts >= 3
+ GROUP BY error ORDER BY COUNT(*) DESC;
+```
+
+Typical permanent cases are files with a `.db` extension that are not SQLite,
+Firefox `mozporter` databases with an unavailable tokenizer, image
+decompression bombs, non-zip Office lock files such as `~$document.docx`, and
+files that disappeared between the metadata scan and extraction. They do not
+block the rest of the index and do not need retries unless the underlying file
+changes.
 
 The gauges are deliberately instantaneous. If you need a historical view,
 derive activity from the counters instead of the flags.
@@ -519,6 +549,57 @@ The index and vectors live in `tank-index_index-data`. Prometheus keeps 90 days
 or 2 GB in `tank-index_prometheus-data`; Grafana state is in
 `tank-index_grafana-data`. `docker compose down` keeps the volumes;
 `down -v` deletes them and forces a complete reindex.
+
+## Health watchdog
+
+`myTankIndex.watchdogEnable = true` installs a small root watchdog and a
+systemd timer. It runs every two minutes, logs to the journal and to
+`/var/log/tank-index-watchdog/watchdog.log`, and restarts a service only when
+there is evidence that it is stuck:
+
+- **Container missing or not running** — `docker compose up -d --no-deps` for
+  that service.
+- **Docker healthcheck `unhealthy` for three consecutive checks** — restart
+  the service. The six-minute delay absorbs Datasette's slow first snapshot
+  warm-up and transient indexer restarts.
+- **Indexer has actionable pending documents but the extractor is idle for
+  three checks** — restart the indexer.
+- **Chunks are waiting for embeddings while the embedder is idle for six
+  checks** — restart the indexer. The longer threshold accounts for the
+  embedder's short bursts.
+- **Explorer atlas build has been running for more than 45 minutes** — restart
+  the explorer. The previous atlas keeps serving until the new one is ready.
+- **Explorer has no atlas and no build running** — request a rebuild through
+  `POST /api/rebuild`.
+
+Restarts have a ten-minute cooldown per service to avoid a restart loop. Every
+skip or action is logged with a timestamp. The watchdog deliberately does not
+try to replace Prometheus: a red probe in Grafana does not directly trigger a
+restart unless the container healthcheck also fails or one of the worker-stuck
+rules matches.
+
+```bash
+systemctl status tank-index-watchdog.timer
+journalctl -u tank-index-watchdog -n 100
+tail -f /var/log/tank-index-watchdog/watchdog.log
+```
+
+Set `watchdogDryRun = true` to log what it would do without restarting
+anything:
+
+```nix
+myTankIndex = {
+  watchdogEnable = true;
+  watchdogInterval = "2min";
+  watchdogCooldown = 600;
+  watchdogDryRun = false;
+};
+```
+
+The watchdog runs as root because it calls the Docker socket and
+`docker compose`, exactly like the stack's own systemd unit. It has no network
+access of its own beyond the loopback HTTP calls and the Docker API; it does not
+publish ports.
 
 ## Configuration
 
