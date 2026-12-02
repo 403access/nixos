@@ -236,8 +236,11 @@ Dashboards:
 
 - **Tank → Tank file index** — metadata counts, size, extension/directory
   distribution, age/size buckets, scan health.
-- **Tank → Tank AI index** — extraction/embedding queues, chunks, embedding
-  progress, workers, OCR count, vector store.
+- **Tank → Tank AI index** — the document funnel (tracked → extracted →
+  indexed), extraction/embedding queues, chunks, embedding progress, workers,
+  OCR count, vector store. Tracked is every document row (including excluded
+  and skipped), extracted is `ok + skipped + error` (policy-excluded paths are
+  not attempted), and indexed is the successful `ok` subset.
 - **Tank → Tank AI stack** — one view across the whole stack: blackbox
   liveness probes for the indexer, explorer, MCP, Datasette, Grafana and
   Prometheus; probe latency; Prometheus scrape health and duration; indexer

@@ -26,7 +26,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Files with successfully extracted text.",
+      "description": "All documents known to the AI pass, including successful, skipped, error and policy-excluded rows.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -48,8 +48,140 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 4,
+        "w": 6,
         "x": 0,
+        "y": 0
+      },
+      "id": 30,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(tank_index_documents_total)",
+          "legendFormat": "tracked documents",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Tracked documents",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Documents the extractor attempted: successful, skipped or error. Policy-excluded paths are not counted as extracted.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "id": 31,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(tank_index_documents_total{status=~\"ok|skipped|error\"})",
+          "legendFormat": "documents extracted",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Documents extracted",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Successful extraction (status=ok). This is the searchable subset of extracted documents.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
         "y": 0
       },
       "id": 1,
@@ -92,7 +224,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Documents waiting for extraction. Text and code are processed before PDFs, archives, images and media.",
+      "description": "Actionable extraction work (pending or retryable errors). Exhausted permanent errors are not counted here.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -114,8 +246,8 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 4,
-        "x": 4,
+        "w": 6,
+        "x": 18,
         "y": 0
       },
       "id": 2,
@@ -179,9 +311,9 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 4,
-        "x": 8,
-        "y": 0
+        "w": 6,
+        "x": 0,
+        "y": 5
       },
       "id": 3,
       "options": {
@@ -244,9 +376,9 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 4,
-        "x": 12,
-        "y": 0
+        "w": 6,
+        "x": 6,
+        "y": 5
       },
       "id": 4,
       "options": {
@@ -320,9 +452,9 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 4,
-        "x": 16,
-        "y": 0
+        "w": 6,
+        "x": 12,
+        "y": 5
       },
       "id": 5,
       "options": {
@@ -385,9 +517,9 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 4,
-        "x": 20,
-        "y": 0
+        "w": 6,
+        "x": 18,
+        "y": 5
       },
       "id": 6,
       "options": {
@@ -484,7 +616,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 5
+        "y": 10
       },
       "id": 10,
       "options": {
@@ -589,7 +721,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 5
+        "y": 10
       },
       "id": 11,
       "options": {
@@ -679,7 +811,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 13
+        "y": 18
       },
       "id": 20,
       "options": {
@@ -754,7 +886,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 13
+        "y": 18
       },
       "id": 21,
       "options": {
@@ -828,7 +960,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 13
+        "y": 18
       },
       "id": 22,
       "options": {
