@@ -26,7 +26,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "All documents known to the AI pass, including successful, skipped, error and policy-excluded rows.",
+      "description": "All documents known to the AI pass: successful, skipped, error and policy-excluded.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -92,7 +92,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Documents the extractor attempted: successful, skipped or error. Policy-excluded paths are not counted as extracted.",
+      "description": "Successful extraction (status=ok). Includes documents that produced no chunks.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -143,7 +143,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(tank_index_documents_total{status=~\"ok|skipped|error\"})",
+          "expr": "tank_index_documents_total{status=\"ok\"}",
           "legendFormat": "documents extracted",
           "range": false,
           "instant": true,
@@ -158,7 +158,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Successful extraction (status=ok). This is the searchable subset of extracted documents.",
+      "description": "Extracted documents that produced at least one chunk and are searchable in FTS (ok minus ok-without-chunks).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -209,7 +209,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "tank_index_documents_total{status=\"ok\"}",
+          "expr": "sum(tank_index_documents_total{status=\"ok\"}) - (sum(tank_index_ai_documents_ok_without_chunks) or vector(0))",
           "instant": true,
           "legendFormat": "documents",
           "range": false,
@@ -290,6 +290,270 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
+      "description": "Documents excluded by policy (generated trees, credential containers and path rules).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 5
+      },
+      "id": 32,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "tank_index_documents_total{status=\"excluded\"}",
+          "legendFormat": "excluded documents",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Excluded documents",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Documents handled without indexing: empty, binary, sensitive, unsupported, or hard-link duplicates.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 5
+      },
+      "id": 33,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "tank_index_documents_total{status=\"skipped\"}",
+          "legendFormat": "skipped documents",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Skipped documents",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Documents that failed extraction after AI_MAX_ATTEMPTS. Permanent until re-queued; includes invalid databases and lock files.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 5
+      },
+      "id": 34,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "tank_index_documents_total{status=\"error\"}",
+          "legendFormat": "failed documents",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Failed documents",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Documents whose extraction used OCR.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 5
+      },
+      "id": 6,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "tank_index_ai_ocr_documents",
+          "instant": true,
+          "legendFormat": "OCR",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "OCR documents",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -311,9 +575,9 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 6,
+        "w": 8,
         "x": 0,
-        "y": 5
+        "y": 10
       },
       "id": 3,
       "options": {
@@ -376,9 +640,9 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 6,
-        "x": 6,
-        "y": 5
+        "w": 8,
+        "x": 8,
+        "y": 10
       },
       "id": 4,
       "options": {
@@ -452,9 +716,9 @@
       },
       "gridPos": {
         "h": 5,
-        "w": 6,
-        "x": 12,
-        "y": 5
+        "w": 8,
+        "x": 16,
+        "y": 10
       },
       "id": 5,
       "options": {
@@ -489,72 +753,6 @@
       ],
       "title": "Embedding progress",
       "type": "gauge"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "description": "Documents that used OCR (images and scanned PDFs).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "orange",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 5,
-        "w": 6,
-        "x": 18,
-        "y": 5
-      },
-      "id": 6,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.3.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "editorMode": "code",
-          "expr": "tank_index_ai_ocr_documents",
-          "instant": true,
-          "legendFormat": "OCR",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "OCR documents",
-      "type": "stat"
     },
     {
       "datasource": {
@@ -616,7 +814,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 10
+        "y": 15
       },
       "id": 10,
       "options": {
@@ -721,7 +919,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 10
+        "y": 15
       },
       "id": 11,
       "options": {
@@ -811,7 +1009,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 18
+        "y": 23
       },
       "id": 20,
       "options": {
@@ -886,7 +1084,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 18
+        "y": 23
       },
       "id": 21,
       "options": {
@@ -960,7 +1158,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 18
+        "y": 23
       },
       "id": 22,
       "options": {
