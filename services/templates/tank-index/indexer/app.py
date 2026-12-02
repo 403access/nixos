@@ -889,8 +889,15 @@ def build_metrics() -> bytes:
                 _metric(lines, "tank_index_chunks_total", ai_status["chunks_total"])
                 _help(lines, "tank_index_chunks_embedded", "gauge", "Chunks with a vector embedding.")
                 _metric(lines, "tank_index_chunks_embedded", ai_status["chunks_embedded"])
-                _help(lines, "tank_index_ai_extract_queue", "gauge", "Documents waiting for extraction.")
+                _help(lines, "tank_index_ai_extract_queue", "gauge",
+                      "Documents with actionable extraction work (pending or retryable errors).")
                 _metric(lines, "tank_index_ai_extract_queue", ai_status["documents_pending"])
+                _help(lines, "tank_index_ai_errors_retryable", "gauge",
+                      "Error documents that still have retries left.")
+                _metric(lines, "tank_index_ai_errors_retryable", ai_status["errors_retryable"])
+                _help(lines, "tank_index_ai_errors_exhausted", "gauge",
+                      "Error documents that exhausted AI_MAX_ATTEMPTS; permanent until re-queued.")
+                _metric(lines, "tank_index_ai_errors_exhausted", ai_status["errors_exhausted"])
                 _help(lines, "tank_index_ai_embed_queue", "gauge", "Chunks waiting for an embedding.")
                 _metric(
                     lines, "tank_index_ai_embed_queue",

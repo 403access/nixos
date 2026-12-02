@@ -99,6 +99,15 @@ def build_fixture(path: str, chunks_per_topic: int = 30) -> None:
                 "INSERT INTO chunk_vectors(rowid, embedding) VALUES(?,?)",
                 (cursor.lastrowid, sqlite_vec.serialize_float32(vector)),
             )
+            con.execute(
+                """INSERT INTO documents
+                   (path, source_size, source_mtime, status, ext, priority,
+                    extractor, chars, chunks, ocr, error, attempts,
+                    next_attempt, queued_at, extracted_at)
+                   VALUES (?, ?, ?, 'ok', 'txt', 0, 'text', ?, 1, 0,
+                           NULL, 0, NULL, NULL, ?)""",
+                (rel, 1200, 1700000001, len(text), 1700000002),
+            )
     con.execute("INSERT INTO meta VALUES('ai_model','fixture/model')")
     con.commit()
     con.close()
@@ -222,6 +231,40 @@ class ExplainTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai_search.explain(con, "x", ai_config.from_env(), limit=5)
         con.close()
+
+
+class StatusTests(unittest.TestCase):
+    def test_exhausted_errors_do_not_count_as_queue(self) -> None:
+        import ai_config
+        import ai_search
+
+        temp = tempfile.mkdtemp(prefix="status-test-")
+        index_db = os.path.join(temp, "index.db")
+        build_fixture(index_db, chunks_per_topic=2)
+        con = sqlite3.connect(index_db)
+        con.row_factory = sqlite3.Row
+        try:
+            con.execute(
+                "UPDATE documents SET status='error', attempts=3, next_attempt=0 "
+                "WHERE path='letters/doc000.txt'"
+            )
+            con.execute(
+                "UPDATE documents SET status='error', attempts=1, next_attempt=0 "
+                "WHERE path='letters/doc001.txt'"
+            )
+            con.execute(
+                "UPDATE documents SET status='pending', attempts=0, next_attempt=NULL "
+                "WHERE path='photos/doc000.txt'"
+            )
+            con.commit()
+            payload = ai_search.status(con, ai_config.from_env())
+            self.assertEqual(payload["errors_exhausted"], 1)
+            self.assertEqual(payload["errors_retryable"], 1)
+            # One pending document plus one retryable error; the maxed-out
+            # error must not pin the queue open while workers are idle.
+            self.assertEqual(payload["documents_pending"], 2)
+        finally:
+            con.close()
 
 
 class ServerTests(unittest.TestCase):

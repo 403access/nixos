@@ -1265,7 +1265,7 @@
       "type": "stat"
     },
     {
-      "description": "Vector store availability and the two quick health counters that usually reveal indexing drift.",
+      "description": "Vector store availability, orphaned or chunk-less documents, and permanent extraction errors (attempts exhausted).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1345,6 +1345,18 @@
           "range": false,
           "instant": true,
           "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "tank_index_ai_errors_exhausted",
+          "legendFormat": "exhausted errors",
+          "range": false,
+          "instant": true,
+          "refId": "D"
         }
       ],
       "title": "Indexer state",

@@ -1534,19 +1534,33 @@ def status(con: sqlite3.Connection, cfg: AISettings):
     )
     total_chunks = count("SELECT COUNT(*) FROM chunks")
     embedded_chunks = count("SELECT COUNT(*) FROM chunks WHERE embedded = 1")
+    # ``documents_pending`` is the actionable work queue.  Errors that have
+    # exhausted AI_MAX_ATTEMPTS are permanent failures: they must not keep the
+    # extractor looking busy or the queue metric non-zero forever.
     pending_docs = count(
         """
         SELECT COUNT(*) FROM documents
          WHERE status = 'pending'
             OR (status = 'error'
+                AND attempts < ?
                 AND (next_attempt IS NULL OR next_attempt <= ?))
         """,
-        (_now(),),
+        (cfg.max_attempts, _now()),
+    )
+    errors_retryable = count(
+        "SELECT COUNT(*) FROM documents WHERE status = 'error' AND attempts < ?",
+        (cfg.max_attempts,),
+    )
+    errors_exhausted = count(
+        "SELECT COUNT(*) FROM documents WHERE status = 'error' AND attempts >= ?",
+        (cfg.max_attempts,),
     )
     return {
         "documents": documents,
         "documents_total": sum(documents.values()),
         "documents_pending": pending_docs,
+        "errors_retryable": errors_retryable,
+        "errors_exhausted": errors_exhausted,
         "chunks_total": total_chunks,
         "chunks_embedded": embedded_chunks,
         "chunks_pending_embedding": pending_chunks,
