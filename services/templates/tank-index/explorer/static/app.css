@@ -211,7 +211,7 @@ button.ghost { background: var(--panel-2); color: var(--text); border: 1px solid
 
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 14px; align-items: start; }
 .split.clusters { grid-template-columns: 360px minmax(0, 1fr); }
-.plot-wrap { min-width: 0; }
+.plot-wrap { position: relative; min-width: 0; }
 .plot { width: 100%; height: 640px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .plot-wrap .muted { font-size: 12px; margin: 8px 2px 0; }
 
@@ -274,6 +274,85 @@ button.ghost { background: var(--panel-2); color: var(--text); border: 1px solid
 
 .cluster-detail { margin-top: 14px; }
 .cluster-detail .panel { margin: 0; }
+
+/* visualisation gallery */
+.viz-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.viz-rail {
+  position: sticky;
+  top: 78px;
+  max-height: calc(100vh - 110px);
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px;
+}
+.viz-rail-title {
+  margin: 2px 6px 8px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+.viz-tab {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  grid-template-areas: "num name kind" "num blurb blurb";
+  gap: 1px 8px;
+  width: 100%;
+  margin: 0 0 3px;
+  padding: 9px 10px;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: inherit;
+  cursor: pointer;
+}
+.viz-tab:hover { background: var(--panel-2); }
+.viz-tab.active { border-color: #2e6f5a; background: #10221d; }
+.viz-num { grid-area: num; align-self: center; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.viz-tab.active .viz-num { color: var(--accent); }
+.viz-name { grid-area: name; font-size: 13.5px; font-weight: 650; }
+.viz-kind { grid-area: kind; align-self: center; font-family: var(--mono); font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; }
+.viz-blurb { grid-area: blurb; font-size: 11px; line-height: 1.4; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+.viz-stage { min-width: 0; }
+.viz-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 2px 0 12px; }
+.viz-head h2 { margin: 0 0 5px; font-size: 24px; }
+.viz-head .muted { margin: 0; max-width: 880px; font-size: 13.5px; }
+.viz-head .pill { margin-left: 0; }
+.viz-plot, .viz-canvas { width: 100%; height: 640px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.viz-canvas { display: block; }
+.viz-tooltip {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  max-width: 220px;
+  padding: 7px 9px;
+  background: rgba(17, 24, 32, 0.97);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1.45;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.viz-modal-terms { color: var(--accent-2); font-size: 13px; }
+
+@media (max-width: 1100px) {
+  .viz-layout { grid-template-columns: 1fr; }
+  .viz-rail { position: static; max-height: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .viz-rail-title { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) {
+  .viz-rail { grid-template-columns: 1fr; }
+  .viz-plot, .viz-canvas { height: 480px; }
+  .viz-head { flex-direction: column; gap: 6px; }
+}
 
 .table-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 table.rows { width: 100%; border-collapse: collapse; font-size: 12.5px; }

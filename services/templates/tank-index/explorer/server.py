@@ -6,6 +6,7 @@ One process serves several deliberately different views:
   /            overview and build controls
   /projector   UMAP/t-SNE/PCA scatter plot with search and neighbours
   /clusters    HDBSCAN clusters with c-TF-IDF terms
+  /visualise   ten alternative views over the same sample
   /chunks      purpose-built browser over the complete index
   /retrieval   one query through FTS, vector search and RRF fusion
   /traces      every query logged with raw scores and timings
@@ -281,6 +282,7 @@ NAV = [
     ("/", "Overview"),
     ("/projector", "Projector"),
     ("/clusters", "Clusters"),
+    ("/visualise", "Visualise"),
     ("/chunks", "Chunks"),
     ("/retrieval", "Retrieval"),
     ("/traces", "Traces"),
@@ -373,6 +375,12 @@ OVERVIEW_BODY = """
     <p>HDBSCAN groups with c-TF-IDF labels and representative chunks. This is the BERTopic-style view: themes first, points second.</p>
     <span class="card-link">read the topics →</span>
   </a>
+  <a class="card accent" href="/visualise">
+    <span class="card-kicker">many ways to see</span>
+    <h2>Visualise</h2>
+    <p>Ten alternatives to the scatter plot: word cloud, 3D cluster network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubble chart and confidence violins.</p>
+    <span class="card-link">open the gallery →</span>
+  </a>
   <a class="card" href="/chunks">
     <span class="card-kicker">chunks &amp; documents</span>
     <h2>Chunk browser</h2>
@@ -413,6 +421,7 @@ OVERVIEW_BODY = """
       <tr><td>Do the embeddings form sensible groups?</td><td><a href="/projector">Projector</a>, UMAP 2D</td><td>Fastest gestalt; colour by folder and cluster.</td></tr>
       <tr><td>What are the groups about?</td><td><a href="/clusters">Clusters</a></td><td>c-TF-IDF names the theme; the scatter only confirms it.</td></tr>
       <tr><td>Is one folder dominating the space?</td><td><a href="/projector">Projector</a>, colour by <code>top</code></td><td>Overrepresented folders become visible blobs.</td></tr>
+      <tr><td>Which words and folders dominate?</td><td><a href="/visualise#wordcloud">Visualise</a></td><td>Word cloud, treemap, sunburst, heatmap and more over the same sample.</td></tr>
       <tr><td>What exactly is in the index?</td><td><a href="/chunks">Chunks</a> or <a href="DATASETTE_URL" target="_blank" rel="noreferrer">Datasette</a></td><td>Rows first. Datasette is better for ad-hoc SQL; Chunks for reading.</td></tr>
       <tr><td>Why did this query return garbage?</td><td><a href="/retrieval">Retrieval</a></td><td>Separates lexical misses from vector misses and fusion effects.</td></tr>
       <tr><td>Did a change make retrieval better?</td><td><a href="/traces">Traces</a></td><td>Same query, recorded timings and ranks before/after.</td></tr>
@@ -498,6 +507,48 @@ CLUSTERS_BODY = """
     <p id="plot-note" class="muted"></p>
     <div id="cluster-detail" class="cluster-detail"></div>
   </div>
+</div>
+"""
+
+VISUALISE_BODY = """
+<section class="page-head">
+  <div>
+    <p class="eyebrow">ten ways to see the sample</p>
+    <h1>Visualise</h1>
+    <p class="lede">The same sampled chunks, redrawn ten different ways. A scatter
+    plot answers “where are the groups?”; these views answer “what words, folders,
+    flows, densities and confidence levels make up those groups?”</p>
+  </div>
+  <span id="viz-total" class="pill"></span>
+</section>
+
+<form id="viz-controls" class="toolbar">
+  <label>Projection <select id="method"></select></label>
+  <label>Top folder <select id="top"><option value="">all folders</option></select></label>
+  <label>Category <select id="category"><option value="">all categories</option></select></label>
+  <label>Extension <select id="ext"><option value="">all extensions</option></select></label>
+  <label class="grow">Search sample <input id="q" type="search" placeholder="words from the chunk text"></label>
+  <button type="button" id="reset">Reset</button>
+</form>
+
+<div class="viz-layout">
+  <aside class="viz-rail" id="viz-rail" aria-label="Visualisation variants"></aside>
+  <section class="viz-stage">
+    <header class="viz-head">
+      <div>
+        <p class="eyebrow" id="viz-kicker"></p>
+        <h2 id="viz-title"></h2>
+        <p id="viz-desc" class="muted"></p>
+      </div>
+      <span id="viz-pill" class="pill"></span>
+    </header>
+    <div class="plot-wrap">
+      <div id="viz-plot" class="plot viz-plot"></div>
+      <canvas id="viz-canvas" class="viz-canvas hidden"></canvas>
+      <div id="viz-tooltip" class="viz-tooltip hidden"></div>
+    </div>
+    <p id="viz-note" class="muted"></p>
+  </section>
 </div>
 """
 
@@ -661,6 +712,11 @@ def projector_page() -> HTMLResponse:
 @app.get("/clusters", response_class=HTMLResponse)
 def clusters_page() -> HTMLResponse:
     return page("/clusters", "Clusters", CLUSTERS_BODY, "clusters.js", plot=True)
+
+
+@app.get("/visualise", response_class=HTMLResponse)
+def visualise_page() -> HTMLResponse:
+    return page("/visualise", "Visualise", VISUALISE_BODY, "visualise.js", plot=True)
 
 
 @app.get("/chunks", response_class=HTMLResponse)
@@ -839,6 +895,24 @@ def api_clusters() -> dict:
     if not os.path.exists(ATLAS_DB):
         raise HTTPException(status_code=503, detail="atlas is not built yet")
     return atlas.clusters_payload(ATLAS_DB)
+
+
+@app.get("/api/atlas/visualise")
+def api_atlas_visualise(
+    method: str = Query(default=""),
+    top: str = Query(default=""),
+    category: str = Query(default=""),
+    ext: str = Query(default=""),
+    q: str = Query(default=""),
+) -> dict:
+    if not os.path.exists(ATLAS_DB):
+        raise HTTPException(status_code=503, detail="atlas is not built yet")
+    try:
+        return atlas.visualize_payload(
+            ATLAS_DB, method, top, category, ext, q
+        )
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------

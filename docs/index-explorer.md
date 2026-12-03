@@ -21,6 +21,7 @@ shares the same build so switching costs nothing.
    ┌──────────────────────────┐        generic SQL browser
    │ projector  UMAP/t-SNE/PCA│        over a consistent snapshot
    │ clusters   HDBSCAN+c-TFIDF│
+   │ visualise  10 data views  │
    │ chunks     full FTS browse│
    │ retrieval  text/vec/hybrid│
    │ traces     query log      │
@@ -66,6 +67,7 @@ The overview page shows progress and the current sample size.
 | --- | --- | --- | --- | --- |
 | **Projector** (`/projector`) | Do embeddings form groups? Which folders dominate? | Sampled chunks | PCA/UMAP/t-SNE in 2D/3D, search, colouring, nearest neighbours | A projection distorts distances; it is a map, not a measurement |
 | **Clusters** (`/clusters`) | What are the groups about? | Sampled chunks | HDBSCAN groups with c-TF-IDF terms and representative chunks | Noise points are not assigned; topic labels are bag-of-words, not prose |
+| **Visualise** (`/visualise`) | What words, folders, flows and confidence levels make up the sample? | Sampled chunks | Ten alternative views: word cloud, 3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubble chart, violins | Still a sample; each view is an aggregate, not the raw rows |
 | **Chunk browser** (`/chunks`) | What exactly is indexed? | Complete index | FTS5 search, folder/extension filters, per-document chunk reader | No ad-hoc SQL and no charts |
 | **Datasette** (`:3011`) | Any table, any SELECT, facets, exports | Complete index snapshot | Off-the-shelf SQL UI, canned queries, CSV/JSON export | Point-in-time snapshot; Datasette ships sqlite-vec so it opens the vector table too, but use `chunks.embedded` for coverage |
 | **Retrieval lab** (`/retrieval`) | Why did this query return this? | Complete index | BM25, vector distance and RRF fusion side by side with raw scores | Runs one query at a time; no automatic evaluation set yet |
@@ -76,11 +78,41 @@ The overview page shows progress and the current sample size.
 
 - Start at **Projector → UMAP 2D**, colour by `top`, then by `cluster`.
 - If a blob looks interesting, open **Clusters** and read its terms.
+- If the scatter feels too abstract, open **Visualise** and read the same sample
+  as words, folders, flows or a confidence distribution.
 - If a chunk looks wrong, open **Chunk browser** and read the whole document.
 - If search feels wrong, open **Retrieval lab** and compare the three columns.
 - If a query used to work, open **Traces** and replay it.
 - If none of these fit, **Datasette** is the generic escape hatch and
   **Exports** moves the sample into TensorFlow Projector or Nomic Atlas.
+
+### The ten visualisation variants
+
+`/visualise` is one page with a variant rail and one shared filter bar. It calls
+a single aggregate endpoint, so switching views does not re-read the atlas and
+changing a filter redraws all ten views together.
+
+| Variant | Encodes | Useful for |
+| --- | --- | --- |
+| Word cloud | c-TF-IDF term weight, coloured by dominant cluster | The vocabulary of the sample; click a word to filter |
+| 3D network | Cluster nodes, top-2 centroid cosine edges, node size = chunks | Seeing which topics are neighbours in embedding space |
+| Treemap | Folder → category → cluster rectangles | Which folder dominates, and what it contains |
+| Sunburst | Folder → category rings | A compact share-of-corpus alternative to the treemap |
+| Heatmap | Cluster × top folder counts | Folder/topic combinations that co-occur |
+| Sankey | Category → extension → cluster flows | How file types feed topics |
+| Radial bars | Cluster size around a circle | Scanning many topics without a long ranked list |
+| Density map | Binned 2D projection | Where points pile up without overplotting |
+| Bubble chart | Folder chunks, average length, confidence | Multivariate folder comparison |
+| Violin | Per-cluster membership probability | Crisp vs fuzzy topics |
+
+Noise is excluded from the word cloud (its keywords are outliers rather than a
+topic). The network uses the 3D projection when available and falls back to a
+spectral graph layout, so it still has depth on a PCA-2D-only atlas.
+
+The views are clickable: a word cloud term searches for that term; treemap,
+sunburst and heatmap cells filter the sample by folder/category; Sankey nodes
+filter by category or extension; cluster nodes, radial bars and violins open a
+cluster panel with terms and a representative chunk.
 
 ## How the atlas is built
 
@@ -199,6 +231,7 @@ trace logging.
 | `GET` | `/api/atlas/chunk?id=` | Full sampled chunk |
 | `GET` | `/api/atlas/neighbors?id=&limit=` | Cosine neighbours inside the sample |
 | `GET` | `/api/atlas/filters` | Folders, categories and extensions in the sample |
+| `GET` | `/api/atlas/visualise?method=&top=&category=&ext=&q=` | Aggregates for the ten `/visualise` variants |
 | `GET` | `/api/clusters` | Cluster sizes, terms and representatives |
 | `GET` | `/api/index/filters` | Folders and extensions in the full index |
 | `GET` | `/api/chunks?q=&top=&ext=&embedded=&limit=&offset=` | FTS5 chunk search over the full index |
@@ -249,6 +282,9 @@ listed with the evidence they would add, not as vague wishes.
 - HDBSCAN clusters, c-TF-IDF labels, representative chunks.
 - 2D/3D Plotly projector with colouring, filtering, search and cosine
   neighbours inside the sample.
+- Ten alternative aggregate views on `/visualise`: word cloud, 3D cluster
+  network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubble
+  chart and confidence violins, all sharing one filter bar.
 - Complete-index chunk browser with FTS5 and document reader.
 - Retrieval lab: text, vector and hybrid rankings with BM25, distance, RRF
   contributions, latency and overlap.

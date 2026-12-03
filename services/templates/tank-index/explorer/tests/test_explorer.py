@@ -188,6 +188,76 @@ class AtlasTests(unittest.TestCase):
         self.assertEqual(len(vectors[0][1]), DIM)
         self.assertIn("text", rows[0])
 
+    def test_visualize_payload(self) -> None:
+        payload = atlas.visualize_payload(self.atlas_db, "pca-2d")
+        self.assertGreater(payload["total"], 0)
+        self.assertIn("pca-2d", payload["methods"])
+        self.assertTrue(payload["wordcloud"])
+        self.assertTrue(payload["clusters"])
+        network = payload["network"]
+        self.assertTrue(network["nodes"])
+        self.assertIn(network["layout"], {"projection", "spectral"})
+        self.assertTrue(payload["treemap"]["labels"])
+        self.assertEqual(
+            len(payload["treemap"]["labels"]),
+            len(payload["treemap"]["clusters"]),
+        )
+        self.assertTrue(payload["sunburst"]["labels"])
+        heatmap = payload["heatmap"]
+        self.assertEqual(len(heatmap["z"]), len(heatmap["y"]))
+        self.assertTrue(payload["sankey"]["links"])
+        self.assertTrue(payload["density"]["z"])
+        self.assertTrue(payload["bubbles"]["folders"])
+        self.assertTrue(payload["violin"]["series"])
+        filtered = atlas.visualize_payload(
+            self.atlas_db, "pca-2d", top="letters"
+        )
+        self.assertLess(filtered["total"], payload["total"])
+        self.assertEqual(set(item["name"] for item in filtered["tops"]), {"letters"})
+
+
+class TreePayloadTests(unittest.TestCase):
+    def test_real_other_category_does_not_collide_with_aggregate(self) -> None:
+        con = sqlite3.connect(":memory:")
+        con.row_factory = sqlite3.Row
+        try:
+            con.execute(
+                "CREATE TABLE points(top TEXT, category TEXT, cluster INTEGER)"
+            )
+            categories = ["other"] + ["cat%d" % index for index in range(1, 10)]
+            con.executemany(
+                "INSERT INTO points(top, category, cluster) VALUES('folder', ?, ?)",
+                [(category, index % 3) for index, category in enumerate(categories)],
+            )
+            payload = atlas._treemap_payload(
+                con,
+                "1",
+                [],
+                [{"name": "folder", "count": len(categories)}],
+                max_categories=8,
+                max_clusters=2,
+            )
+        finally:
+            con.close()
+
+        labels = payload["labels"]
+        parents = payload["parents"]
+        values = payload["values"]
+        ids = payload["ids"]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertIn("other categories", labels)
+        self.assertEqual(len(payload["clusters"]), len(labels))
+
+        children: dict[str, list[int]] = {}
+        for index, parent in enumerate(parents):
+            if parent:
+                children.setdefault(parent, []).append(index)
+        for index, node_id in enumerate(ids):
+            if node_id not in children:
+                continue
+            child_total = sum(values[child] for child in children[node_id])
+            self.assertEqual(values[index], child_total, labels[index])
+
 
 class ExplainTests(unittest.TestCase):
     @classmethod
@@ -298,7 +368,7 @@ class ServerTests(unittest.TestCase):
         cls.client = TestClient(server.app)
 
     def test_pages(self) -> None:
-        for path in ("/", "/projector", "/clusters", "/chunks",
+        for path in ("/", "/projector", "/clusters", "/visualise", "/chunks",
                      "/retrieval", "/traces", "/export"):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200, path)
@@ -319,6 +389,18 @@ class ServerTests(unittest.TestCase):
             "/api/chunks/document?path=letters/doc000.txt"
         ).json()
         self.assertEqual(document["total"], 1)
+
+    def test_visualize_api(self) -> None:
+        payload = self.client.get(
+            "/api/atlas/visualise?method=pca-2d&top=letters"
+        ).json()
+        self.assertGreater(payload["total"], 0)
+        self.assertEqual(payload["tops"][0]["name"], "letters")
+        self.assertTrue(payload["wordcloud"])
+        self.assertTrue(payload["network"]["nodes"])
+        self.assertTrue(payload["heatmap"]["z"])
+        self.assertTrue(payload["density"]["z"])
+        self.assertTrue(payload["violin"]["series"])
 
     def test_retrieval_and_traces(self) -> None:
         def fake_explain(url, query, limit):

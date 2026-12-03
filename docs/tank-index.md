@@ -430,6 +430,7 @@ contents of the chunks, and why a query ranked what it did.
 | `/` | Overview, build status and a “which view should I use?” chooser |
 | `/projector` | PCA/UMAP/t-SNE 2D/3D sample, colouring, filtering, neighbours |
 | `/clusters` | HDBSCAN clusters with c-TF-IDF terms and representatives |
+| `/visualise` | Ten alternative views: word cloud, 3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubbles and violins |
 | `/chunks` | Complete-index FTS5 browser with a per-document reader |
 | `/retrieval` | BM25, vector distance and RRF fusion for one query |
 | `/traces` | Stored queries with timings and all three rankings |

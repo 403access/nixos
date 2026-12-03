@@ -11,8 +11,8 @@ MCP server for LLM agents, and optional visualisation/Datasette profiles.
                     │
                     ├──/api/ai/*──► mcp :9109 ──► socat :9109
                     │
-                    └── explorer :3010 ──► projector, clusters, chunks,
-                        │                 retrieval comparison, traces
+                    └── explorer :3010 ──► projector, clusters, visualise,
+                        │                 chunks, retrieval, traces
                         └── datasette :3011 (SQL snapshot)
 ```
 

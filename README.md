@@ -21,7 +21,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Logs** — parsed system and service journals with severity filters, search, follow-tail, repeat collapsing and expandable metadata.
 - **Themes** — desktop profile, GTK theme and wallpaper gallery with screenshots, details and one-click apply.
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
-- **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the Index Explorer compares UMAP/t-SNE/PCA projections, HDBSCAN clusters, chunk browsing and text/vector/hybrid retrieval, and Datasette offers generic SQL over a snapshot; the indexer cannot write to the pool.
+- **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the Index Explorer compares UMAP/t-SNE/PCA projections, HDBSCAN clusters, ten aggregate visualisations (word cloud, 3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubbles, violins), chunk browsing and text/vector/hybrid retrieval, and Datasette offers generic SQL over a snapshot; the indexer cannot write to the pool.
 - **OCR Lab** — a CPU-first benchmark for Tesseract, OCRia, MiniCPM-OCR and Jev on the same read-only pool, with layered references, quality/quantity metrics, combination strategies, a React dashboard, a forkable visual pipeline studio with simulations/tests, Docusaurus docs and a marketing site.
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
 - **Peripherals** — Logitech receiver details, paired devices, battery, signal strength, and firmware, read over HID++.
@@ -124,8 +124,10 @@ ssh -N -L 3000:127.0.0.1:3000 -L 3010:127.0.0.1:3010 \
 ```
 
 For visualisation, open <http://127.0.0.1:3010/> (**Index Explorer**) to compare
-PCA/UMAP/t-SNE projections, HDBSCAN clusters, the complete-index chunk browser,
-BM25 vs vector vs hybrid retrieval, and logged query traces. Open
+PCA/UMAP/t-SNE projections, HDBSCAN clusters, ten aggregate views (word cloud,
+3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map,
+bubbles and violins), the complete-index chunk browser, BM25 vs vector vs
+hybrid retrieval, and logged query traces. Open
 <http://127.0.0.1:3011/> (**Datasette**) for generic SQL and canned queries over
 a consistent snapshot. Both are loopback-only and run on the same read-only
 index. See [docs/index-explorer.md](docs/index-explorer.md) for the roadmap,

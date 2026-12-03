@@ -203,8 +203,9 @@ in
     };
 
     explorerEnable = lib.mkEnableOption ''
-      the Index Explorer visualisation lab (projector, clusters, chunk browser,
-      retrieval comparison and query traces) on a loopback port
+      the Index Explorer visualisation lab (projector, clusters, ten aggregate
+      visualisation variants, chunk browser, retrieval comparison and query
+      traces) on a loopback port
     '';
 
     explorerPort = lib.mkOption {
