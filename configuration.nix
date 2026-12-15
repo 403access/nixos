@@ -72,6 +72,8 @@
       ./tank-index.nix
       ./harness.nix
       ./ocr-lab.nix
+      ./gitea.nix
+      ./coolify.nix
     ];
 
   # Choose the desktop profile.  `xfce` preserves the original setup;
@@ -152,6 +154,22 @@
     jev = false;
     ocria = false;
     ocriaNano = false;
+  };
+
+  # Gitea on the host (loopback web UI 127.0.0.1:3002 and git SSH 127.0.0.1:2222).
+  myGitea = {
+    enable = true;
+    port = 3002;
+    sshPort = 2222;
+  };
+
+  # Coolify on the host (loopback dashboard 127.0.0.1:8001). It manages the
+  # host Docker daemon over SSH; state lives in /data/coolify.
+  myCoolify = {
+    enable = true;
+    port = 8001;
+    realtimePort = 6001;
+    terminalPort = 6002;
   };
 
   nixpkgs.config.allowUnfree = true;
