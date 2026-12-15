@@ -186,6 +186,42 @@ container and breaks `newuidmap`, it is now set per compose service instead of
 in `virtualisation.docker.daemon.settings`. Every compose file in this
 repository still sets it.
 
+## Coolify controls the host Docker daemon as root
+
+`myCoolify` intentionally gives Coolify full control of the host Docker daemon:
+it manages the host over SSH as root with a generated key in
+`/data/coolify/ssh/keys` authorized in `/root/.ssh/authorized_keys`, and its
+`coolify-proxy` and `coolify-sentinel` containers mount
+`/var/run/docker.sock`. This is required for Coolify's deployment, proxy and
+metrics features and is the main exception to the isolation model of
+`myServices`/`myHarness`.
+
+- Anyone with access to the Coolify dashboard (`127.0.0.1:8001`, loopback by
+  default) or its root credentials can run arbitrary containers as root on the
+  host.
+- Applications deployed through Coolify should be trusted. Untrusted code must
+  still use `mySandbox` (KVM microVMs), not Coolify.
+- Coolify's proxy publishes `80`, `443` and `8080` on all interfaces; the
+  dashboard itself is bound to loopback by the module's custom compose
+  override. Restrict or firewall the proxy ports if the host is on an
+  untrusted network.
+- Coolify upstream does not list NixOS as a supported OS; the localhost server
+  is pre-seeded and usable, but the upstream validation UI may report the OS
+  as unsupported. Auto-updates are disabled and the image tag is pinned.
+
+**Decision:** accepted for this host because Coolify was requested explicitly.
+Disable `myCoolify.enable` and remove `/data/coolify` if a full root-equivalent
+Docker control plane is not wanted. See [`docs/coolify.md`](docs/coolify.md).
+
+## Gitea is a local service
+
+`myGitea` listens on loopback only (`127.0.0.1:3002` web, `127.0.0.1:2222`
+built-in SSH) and is not exposed by the firewall. Access is through an SSH
+tunnel or Tailscale Serve. The bootstrap admin password lives at
+`/var/lib/gitea/secrets/admin_password` (mode 0600, owned by `gitea`); protect
+backups of `/var/lib/gitea` and change the initial password in the UI. Public
+registration is disabled.
+
 ## Not a risk, but worth knowing
 
 - `/etc/nixos` is **not** a git checkout. Pulling the GitHub repo into

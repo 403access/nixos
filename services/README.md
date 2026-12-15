@@ -35,6 +35,18 @@ Images and layers stay in `/var/lib/docker` on the ext4 root. Do not move the
 Docker root onto `tank`: it is a 128K-record dataset holding your data, and
 Docker rewrites its storage constantly.
 
+Host-level services live outside `/var/lib/projects`:
+
+- **Gitea** (`myGitea`, `gitea.nix`) is a native NixOS service with state in
+  `/var/lib/gitea`, loopback web on `127.0.0.1:3002` and built-in SSH on
+  `127.0.0.1:2222`. See [`docs/gitea.md`](../docs/gitea.md).
+- **Coolify** (`myCoolify`, `coolify.nix`) is a deployment platform that
+  manages the host Docker daemon over root SSH. Its state and compose files
+  live in `/data/coolify` (not `/var/lib/projects`), and its dashboard is
+  loopback-only on `127.0.0.1:8001`. See [`docs/coolify.md`](../docs/coolify.md).
+  Unlike the project stacks below, Coolify and its proxy/sentinel containers
+  intentionally have root/Docker access; do not deploy untrusted code with it.
+
 ### Tank file index
 
 `templates/tank-index` is deployed and started by the `myTankIndex` NixOS

@@ -23,6 +23,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
 - **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the Index Explorer compares UMAP/t-SNE/PCA projections, HDBSCAN clusters, ten aggregate visualisations (word cloud, 3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubbles, violins), chunk browsing and text/vector/hybrid retrieval, and Datasette offers generic SQL over a snapshot; the indexer cannot write to the pool.
 - **OCR Lab** — a CPU-first benchmark for Tesseract, OCRia, MiniCPM-OCR and Jev on the same read-only pool, with layered references, quality/quantity metrics, combination strategies, a React dashboard, a forkable visual pipeline studio with simulations/tests, Docusaurus docs and a marketing site.
+- **Host services** — Gitea runs as a native NixOS service on loopback; Coolify runs in Docker with its dashboard on loopback and manages the host Docker daemon through a dedicated root SSH key. See [`docs/gitea.md`](docs/gitea.md) and [`docs/coolify.md`](docs/coolify.md).
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
 - **Peripherals** — Logitech receiver details, paired devices, battery, signal strength, and firmware, read over HID++.
 - **Agent sandboxes** — untrusted agents and their Docker containers run in KVM microVMs with a separate kernel and network namespace. The host can reach a sandbox; a sandbox cannot reach the host or another sandbox. Work is shared only through an exclusive workspace or explicit `--share` folders. The web console and iOS app can list, create, start, stop, remove and read logs from sandboxes.
@@ -196,6 +197,60 @@ The first admin password is generated once at
 registry blobs); pipeline images live in the `harness-dind` volume. See
 [docs/harness.md](docs/harness.md) for the isolation model, pipeline clone
 routing, Tailscale access, backup and upgrade steps.
+
+## Gitea
+
+`myGitea` runs [Gitea](https://about.gitea.com/) as a native NixOS service on
+the host (not in a VM). The web UI/API listens on `127.0.0.1:3002` and the
+built-in SSH server on `127.0.0.1:2222`; both are loopback-only.
+
+```nix
+myGitea = {
+  enable = true;
+  port = 3002;      # loopback web UI / API
+  sshPort = 2222;   # loopback git-over-SSH
+};
+```
+
+Reach it through an SSH tunnel:
+
+```bash
+ssh -N -L 3002:127.0.0.1:3002 -L 2222:127.0.0.1:2222 nixos@192.168.178.5
+```
+
+The initial admin is `nixos`; its generated password is at
+`/var/lib/gitea/secrets/admin_password`. State lives under `/var/lib/gitea`.
+See [docs/gitea.md](docs/gitea.md) for login, operations, backup and
+troubleshooting.
+
+## Coolify
+
+`myCoolify` runs [Coolify](https://coolify.io/) on the host in Docker. Coolify
+is a deployment platform and needs root access to the host Docker daemon, so
+it intentionally differs from the isolated project stacks. Its dashboard/API
+is loopback-only on `127.0.0.1:8001` (`8000` is already used on this host and
+`8080` is used by Coolify's own proxy, which publishes 80/443/8080).
+
+```nix
+myCoolify = {
+  enable = true;
+  port = 8001;             # loopback dashboard / API
+  realtimePort = 6001;
+  terminalPort = 6002;
+  version = "4.7.11";      # first-install image tag
+};
+```
+
+Reach the dashboard through an SSH tunnel:
+
+```bash
+ssh -N -L 8001:127.0.0.1:8001 nixos@192.168.178.5
+```
+
+The initial login is `admin@nixos.local` (username `admin`); its generated
+password is at `/data/coolify/root-password`. State lives under `/data/coolify`.
+See [docs/coolify.md](docs/coolify.md) for how the stack is bootstrapped,
+Coolify's root SSH access, backup, upgrades and troubleshooting.
 
 ## Desktop profiles
 
@@ -518,6 +573,13 @@ docs/index-explorer.md     Visualisation lab: views, build, roadmap, limitations
 services/templates/harness/  Harness (gitness) server + private rootless pipeline daemon
 harness.nix                NixOS module: deploy Harness on 127.0.0.1:3001
 docs/harness.md            Harness: endpoints, isolation model, pipelines, backup
+gitea.nix                  NixOS module: native Gitea on 127.0.0.1:3002 and git SSH 2222
+docs/gitea.md              Gitea: login, endpoints, operations, backup
+services/templates/coolify/  Coolify compose templates and upstream upgrade scripts
+coolify.nix                NixOS module: Coolify on 127.0.0.1:8001, bootstrapped in /data/coolify
+scripts/coolify-start.sh   Coolify state/env bootstrap and compose startup
+scripts/coolify-stop.sh    Coolify compose shutdown
+docs/coolify.md            Coolify: endpoints, root SSH model, backup, upgrades
 ocr-lab/                   CPU-first OCR benchmark: Bun API, React UI, docs, site
 ocr-lab.nix                NixOS module: deploy OCR Lab on 127.0.0.1:8790
 docs/ocr-lab.md            OCR Lab: setup, engine matrix, read-only guarantee
