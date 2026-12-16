@@ -46,7 +46,7 @@ The default `settings` generate a `config.yaml` with:
 - `max_users = -1` (self-registration disabled; only the bootstrap admin exists)
 - anonymous read access (`access: $all`) and authenticated
   publish/unpublish (`publish/unpublish: $authenticated`)
-- the `npmjs` uplink proxying and caching packages from `https://registry.npmjs.org/`
+- the `npmjs` uplink proxying packages from `https://registry.npmjs.org/` with `cache: true` (missing package metadata and tarballs are downloaded once and cached under `/verdaccio/storage/data`, then served locally)
 
 Set `myVerdaccio.settings` to override the generated Verdaccio configuration;
 keep using container paths for `storage`, `plugins` and `auth.htpasswd.file`.
@@ -91,9 +91,50 @@ registry=http://nixos.tail8e6471.ts.net:4873/
 ```
 
 Packages not published privately are proxied to and cached from npmjs.org.
-Coolify deployment containers on the `coolify` Docker network can use
-`http://nixos.tail8e6471.ts.net:4873/` (the firewall rule allows that subnet
-in, as with Gitea).
+The first request for a package stores its metadata and tarball under
+`/var/lib/verdaccio/storage/data`; subsequent installs are served locally.
+
+## Builds and local clients
+
+**Coolify Docker builds.** Coolify applications and services receive these
+environment variables (build-time and runtime) so npm, pnpm, Yarn, Bun and
+Corepack in Docker builds use Verdaccio:
+
+```text
+NPM_CONFIG_REGISTRY=http://100.86.218.104:4873/
+npm_config_registry=http://100.86.218.104:4873/
+YARN_REGISTRY=http://100.86.218.104:4873/
+YARN_NPM_REGISTRY_SERVER=http://100.86.218.104:4873/
+PNPM_CONFIG_REGISTRY=http://100.86.218.104:4873/
+COREPACK_NPM_REGISTRY=http://100.86.218.104:4873
+BUN_CONFIG_REGISTRY=http://100.86.218.104:4873/
+```
+
+Coolify injects build-time variables into Dockerfile builds as build ARGs
+(`ARG` declarations are added automatically), passes them to Nixpacks/Railpack
+and exposes them to Docker Compose builds through the build-time env file.
+They are currently set on the `demo-compose` application; add the same
+variables to any new Coolify application or service that runs JavaScript
+package installs during its build. The IP is used because Coolify build
+containers have a separate resolver from the host.
+
+**NixOS local builds.** `myNpmRegistry` (`npm-registry.nix`) sets
+`NPM_CONFIG_REGISTRY`, `npm_config_registry`, `YARN_REGISTRY`,
+`YARN_NPM_REGISTRY_SERVER`, `PNPM_CONFIG_REGISTRY`,
+`COREPACK_NPM_REGISTRY` and `BUN_CONFIG_REGISTRY` in NixOS session variables,
+and writes matching `~/.npmrc`, `~/.yarnrc`, `~/.yarnrc.yml` and
+`~/.bunfig.toml` files for `root` and `nixos`. The configured registry URL is
+`http://nixos.tail8e6471.ts.net:4873/`.
+
+**macOS local builds.** The workstation's `~/.npmrc`, `~/.yarnrc`,
+`~/.yarnrc.yml`, `~/.bunfig.toml` and `~/.zshenv` are configured with the same
+Verdaccio URL (`http://nixos.tail8e6471.ts.net:4873/`). This relies on the Mac
+being connected to Tailscale.
+
+Local Docker builds on a machine do not inherit the host's npm configuration:
+pass `--build-arg NPM_CONFIG_REGISTRY=http://nixos.tail8e6471.ts.net:4873/`
+(or declare an `ARG` in the Dockerfile) or use Coolify, which injects the
+build-time variables automatically.
 
 ## How it runs
 

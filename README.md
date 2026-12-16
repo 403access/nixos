@@ -250,9 +250,13 @@ myVerdaccio = {
 The bootstrap user is `admin`; its generated password is at
 `/var/lib/verdaccio/secrets/admin_password`. State lives under
 `/var/lib/verdaccio` (packages, htpasswd, config, secrets). Registration is
-disabled and only authenticated users may publish. See
-[docs/verdaccio.md](docs/verdaccio.md) for npm usage, backup, upgrades and
-troubleshooting.
+disabled and only authenticated users may publish. Missing packages are
+proxied and cached locally from npmjs.org.
+`myNpmRegistry` (`npm-registry.nix`) configures local npm/yarn/pnpm/bun/corepack
+builds on the NixOS host to use it, and Coolify applications get matching
+build-time environment variables; the macOS workstation is configured with the
+same registry URL. See [docs/verdaccio.md](docs/verdaccio.md) for build
+configuration, npm usage, backup, upgrades and troubleshooting.
 
 ## Coolify
 
@@ -608,7 +612,8 @@ gitea.nix                  NixOS module: native Gitea (HTTP tailnet/Coolify, git
 docs/gitea.md              Gitea: login, endpoints, repositories/profiles, operations, backup
 services/templates/verdaccio/  Verdaccio hardened npm registry compose file
 verdaccio.nix              NixOS module: Verdaccio npm registry (HTTP tailnet/Coolify), state /var/lib/verdaccio
-docs/verdaccio.md          Verdaccio: npm registry, admin login, state, backup, upgrades
+npm-registry.nix           Route local npm/yarn/pnpm/bun/corepack builds through Verdaccio
+docs/verdaccio.md          Verdaccio: npm registry, build clients/cache, admin login, state, backup, upgrades
 services/templates/coolify/  Coolify compose templates and upstream upgrade scripts
 coolify.nix                NixOS module: Coolify on 127.0.0.1:8001, bootstrapped in /data/coolify
 scripts/coolify-start.sh   Coolify state/env bootstrap and compose startup

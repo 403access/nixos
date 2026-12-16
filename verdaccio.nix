@@ -114,7 +114,11 @@ in
           rounds = 10;
         };
 
-        uplinks.npmjs.url = "https://registry.npmjs.org/";
+        uplinks.npmjs = {
+          url = "https://registry.npmjs.org/";
+          # Cache npmjs.org metadata and tarballs locally on first request.
+          cache = true;
+        };
 
         packages = {
           "@*/*" = {
