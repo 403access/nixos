@@ -114,6 +114,29 @@ For a consistent backup, stop Coolify, back up `/data/coolify` and the volumes,
 then start it again. At minimum back up `/data/coolify/source/.env`,
 `/data/coolify/root-password` and a database dump.
 
+## Gitea webhook deployments
+
+Coolify can receive signed Gitea push webhooks through its manual webhook
+endpoint:
+
+```text
+http://127.0.0.1:8001/webhooks/source/gitea/events/manual
+```
+
+Create an organization or repository webhook in Gitea with content type
+`json`, event `push`, and the same secret configured as
+`manual_webhook_secret_gitea` on the Coolify application. The Gitea module sets
+`webhook.ALLOWED_HOST_LIST = "external,loopback"` so Gitea may deliver to the
+loopback Coolify endpoint.
+
+The deployed example uses the Gitea organization **Bravecrumb Innovations UG**
+(`bravecrumb-innovations-ug`) and the public repository `demo-compose` on
+branch `main`. Coolify's deployment helper container clones the repository from
+`http://nixos.tail8e6471.ts.net:3002/bravecrumb-innovations-ug/demo-compose.git`;
+Gitea's HTTP listener accepts Tailscale and the Coolify Docker subnet while
+the LAN remains firewalled. A push to `main` queues an automatic Coolify
+deployment.
+
 ## Operations
 
 ```bash

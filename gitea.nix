@@ -54,10 +54,25 @@ in
       type = lib.types.str;
       default = "127.0.0.1";
       description = ''
-        Address for the Gitea web UI and built-in SSH server. The default keeps
-        them on loopback; use an SSH tunnel or a reverse proxy instead of
-        exposing them to the LAN.
+        Address for the Gitea web UI. The default keeps it on loopback; use an
+        SSH tunnel, Tailscale, or a reverse proxy instead of exposing it to the
+        LAN.
       '';
+    };
+
+    sshBindAddress = lib.mkOption {
+      type = lib.types.str;
+      default = "127.0.0.1";
+      description = ''
+        Address for Gitea's built-in git-over-SSH server. Keep this on loopback
+        unless git-over-SSH should be reachable from another interface.
+      '';
+    };
+
+    domain = lib.mkOption {
+      type = lib.types.str;
+      default = "127.0.0.1";
+      description = "Host name written into Gitea's generated web and SSH URLs.";
     };
 
     openFirewall = lib.mkOption {
@@ -78,11 +93,11 @@ in
           PROTOCOL = "http";
           HTTP_ADDR = cfg.bindAddress;
           HTTP_PORT = cfg.port;
-          DOMAIN = cfg.bindAddress;
-          ROOT_URL = "http://${cfg.bindAddress}:${toString cfg.port}/";
-          SSH_DOMAIN = cfg.bindAddress;
+          DOMAIN = cfg.domain;
+          ROOT_URL = "http://${cfg.domain}:${toString cfg.port}/";
+          SSH_DOMAIN = cfg.domain;
           SSH_PORT = cfg.sshPort;
-          SSH_LISTEN_HOST = cfg.bindAddress;
+          SSH_LISTEN_HOST = cfg.sshBindAddress;
           SSH_LISTEN_PORT = cfg.sshPort;
           START_SSH_SERVER = true;
           BUILTIN_SSH_SERVER_USER = "git";
@@ -96,12 +111,27 @@ in
         repository = {
           DEFAULT_BRANCH = "main";
         };
+
+        webhook = {
+          # Coolify runs on loopback (127.0.0.1:8001). Keep external webhooks
+          # allowed, and explicitly permit loopback targets for local hooks.
+          ALLOWED_HOST_LIST = "external,loopback";
+        };
       };
     };
 
-    networking.firewall = lib.mkIf cfg.openFirewall {
-      allowedTCPPorts = [ cfg.port cfg.sshPort ];
-    };
+    networking.firewall = lib.mkMerge [
+      (lib.mkIf cfg.openFirewall {
+        allowedTCPPorts = [ cfg.port cfg.sshPort ];
+      })
+      # Allow Coolify's deployment helper container on the `coolify` Docker
+      # network to clone repositories over HTTP. LAN traffic is still blocked.
+      (lib.mkIf (cfg.bindAddress != "127.0.0.1") {
+        extraCommands = ''
+          iptables -w -A nixos-fw -s 172.22.0.0/16 -p tcp --dport ${toString cfg.port} -j nixos-fw-accept
+        '';
+      })
+    ];
 
     systemd.services.gitea-secrets = {
       description = "Generate Gitea admin password";

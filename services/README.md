@@ -38,8 +38,9 @@ Docker rewrites its storage constantly.
 Host-level services live outside `/var/lib/projects`:
 
 - **Gitea** (`myGitea`, `gitea.nix`) is a native NixOS service with state in
-  `/var/lib/gitea`, loopback web on `127.0.0.1:3002` and built-in SSH on
-  `127.0.0.1:2222`. See [`docs/gitea.md`](../docs/gitea.md).
+  `/var/lib/gitea`. HTTP listens on `:3002` for Tailscale/Coolify (LAN
+  firewalled) and built-in SSH stays on loopback `127.0.0.1:2222`. See
+  [`docs/gitea.md`](../docs/gitea.md).
 - **Coolify** (`myCoolify`, `coolify.nix`) is a deployment platform that
   manages the host Docker daemon over root SSH. Its state and compose files
   live in `/data/coolify` (not `/var/lib/projects`), and its dashboard is

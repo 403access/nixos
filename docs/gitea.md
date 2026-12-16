@@ -8,13 +8,18 @@ in `configuration.nix`.
 
 | Service | Address |
 | --- | --- |
-| Web UI / API | <http://127.0.0.1:3002/> |
+| Web UI / API (loopback) | <http://127.0.0.1:3002/> |
+| Web UI / API (Tailscale) | <http://nixos.tail8e6471.ts.net:3002/> (tailnet only) |
 | Git over SSH | `ssh://git@127.0.0.1:2222/<owner>/<repo>.git` |
 
-Both listeners are loopback-only by default. Nothing is opened in
-`networking.firewall`.
+The built-in SSH server stays on loopback. The HTTP listener is bound to
+`0.0.0.0` so it is reachable over the trusted Tailscale interface and from
+Coolify's `coolify` Docker network (`172.22.0.0/16`), which a Coolify
+deployment helper uses to clone repositories. The host firewall still blocks
+port `3002` from the LAN. Nothing is opened with `openFirewall`.
 
-From another machine, use an SSH tunnel:
+From another machine, either open
+<http://nixos.tail8e6471.ts.net:3002/> on the tailnet or use an SSH tunnel:
 
 ```bash
 ssh -N -L 3002:127.0.0.1:3002 -L 2222:127.0.0.1:2222 nixos@192.168.178.5
@@ -29,16 +34,20 @@ the forwarded SSH port, using `ssh://git@127.0.0.1:2222/...` or an
 ```nix
 myGitea = {
   enable = true;
-  port = 3002;             # loopback web UI / API
-  sshPort = 2222;          # loopback built-in git-over-SSH server
-  bindAddress = "127.0.0.1";
+  port = 3002;             # web UI / API
+  sshPort = 2222;          # git-over-SSH
+  bindAddress = "0.0.0.0"; # HTTP: Tailscale + Coolify Docker network; LAN firewalled
+  sshBindAddress = "127.0.0.1"; # built-in SSH stays loopback
+  domain = "127.0.0.1";    # host used in generated web/SSH URLs
   openFirewall = false;
 };
 ```
 
 The module configures Gitea's built-in SSH server (`START_SSH_SERVER = true`),
 the SQLite database, `main` as the default branch and disabled registration.
-The generated `app.ini` and secrets are managed by the NixOS `services.gitea`
+It sets `webhook.ALLOWED_HOST_LIST = "external,loopback"` so organization
+webhooks may POST to the local Coolify instance at `127.0.0.1:8001`. The
+generated `app.ini` and secrets are managed by the NixOS `services.gitea`
 module; the secret files live under `/var/lib/gitea/custom/conf/`.
 
 ## First login
@@ -87,11 +96,29 @@ switch` is the normal upgrade path.
 
 ## Remote access
 
-Keep the listeners on loopback and use an SSH tunnel or Tailscale Serve. Do
-not bind Gitea directly to the LAN or open `3002`/`2222` in the firewall
-unless you have a reverse proxy and TLS in front of it. If you publish Gitea
-through Tailscale or another reverse proxy, update the advertised `ROOT_URL`
-and `SSH_DOMAIN` in `gitea.nix` so clone and web links use the public address.
+HTTP is reachable over Tailscale at `http://nixos.tail8e6471.ts.net:3002/`;
+the LAN remains blocked by the firewall. Keep `openFirewall = false` and use
+the SSH tunnel for loopback access or git-over-SSH. The `domain` option
+controls the host written into Gitea's generated links; the loopback value
+works for local tunnels, while `nixos.tail8e6471.ts.net` can be used when all
+clients access Gitea over Tailscale.
+
+## Webhooks and Coolify
+
+The organization **Bravecrumb Innovations UG**
+(`bravecrumb-innovations-ug`) has an organization-level Gitea webhook that
+sends `push` events on `main` to Coolify's manual Gitea webhook endpoint:
+
+```text
+http://127.0.0.1:8001/webhooks/source/gitea/events/manual
+```
+
+The webhook is signed with a shared secret stored in Coolify's
+`manual_webhook_secret_gitea` for the `demo-compose` application. Coolify
+clones `http://nixos.tail8e6471.ts.net:3002/bravecrumb-innovations-ug/demo-compose.git`
+from its helper container because Docker containers do not use the host's
+`/etc/hosts`. The firewall rule above lets the helper reach Gitea on that
+Tailscale address while keeping the LAN blocked.
 
 ## Backup
 

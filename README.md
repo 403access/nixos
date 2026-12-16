@@ -23,7 +23,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
 - **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the Index Explorer compares UMAP/t-SNE/PCA projections, HDBSCAN clusters, ten aggregate visualisations (word cloud, 3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubbles, violins), chunk browsing and text/vector/hybrid retrieval, and Datasette offers generic SQL over a snapshot; the indexer cannot write to the pool.
 - **OCR Lab** — a CPU-first benchmark for Tesseract, OCRia, MiniCPM-OCR and Jev on the same read-only pool, with layered references, quality/quantity metrics, combination strategies, a React dashboard, a forkable visual pipeline studio with simulations/tests, Docusaurus docs and a marketing site.
-- **Host services** — Gitea runs as a native NixOS service on loopback; Coolify runs in Docker with its dashboard on loopback and manages the host Docker daemon through a dedicated root SSH key. See [`docs/gitea.md`](docs/gitea.md) and [`docs/coolify.md`](docs/coolify.md).
+- **Host services** — Gitea runs as a native NixOS service (loopback SSH; HTTP on loopback and Tailscale with LAN firewalled); Coolify runs in Docker with its dashboard on loopback, manages the host Docker daemon through a dedicated root SSH key, and receives Gitea push webhooks for deployments. See [`docs/gitea.md`](docs/gitea.md) and [`docs/coolify.md`](docs/coolify.md).
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
 - **Peripherals** — Logitech receiver details, paired devices, battery, signal strength, and firmware, read over HID++.
 - **Agent sandboxes** — untrusted agents and their Docker containers run in KVM microVMs with a separate kernel and network namespace. The host can reach a sandbox; a sandbox cannot reach the host or another sandbox. Work is shared only through an exclusive workspace or explicit `--share` folders. The web console and iOS app can list, create, start, stop, remove and read logs from sandboxes.
@@ -201,18 +201,21 @@ routing, Tailscale access, backup and upgrade steps.
 ## Gitea
 
 `myGitea` runs [Gitea](https://about.gitea.com/) as a native NixOS service on
-the host (not in a VM). The web UI/API listens on `127.0.0.1:3002` and the
-built-in SSH server on `127.0.0.1:2222`; both are loopback-only.
+the host (not in a VM). HTTP listens on `0.0.0.0:3002` so it is reachable on
+the tailnet (`http://nixos.tail8e6471.ts.net:3002/`) and from Coolify's Docker
+network; the firewall still blocks the LAN. Built-in SSH stays on
+`127.0.0.1:2222`. Webhooks to loopback (Coolify) are explicitly allowed.
 
 ```nix
 myGitea = {
   enable = true;
-  port = 3002;      # loopback web UI / API
-  sshPort = 2222;   # loopback git-over-SSH
+  port = 3002;          # web UI / API
+  sshPort = 2222;       # git-over-SSH (loopback)
+  bindAddress = "0.0.0.0";
 };
 ```
 
-Reach it through an SSH tunnel:
+Reach it through Tailscale or an SSH tunnel:
 
 ```bash
 ssh -N -L 3002:127.0.0.1:3002 -L 2222:127.0.0.1:2222 nixos@192.168.178.5
@@ -220,8 +223,10 @@ ssh -N -L 3002:127.0.0.1:3002 -L 2222:127.0.0.1:2222 nixos@192.168.178.5
 
 The initial admin is `nixos`; its generated password is at
 `/var/lib/gitea/secrets/admin_password`. State lives under `/var/lib/gitea`.
-See [docs/gitea.md](docs/gitea.md) for login, operations, backup and
-troubleshooting.
+The organization **Bravecrumb Innovations UG** (`bravecrumb-innovations-ug`)
+contains the `demo-compose` Docker Compose demo repository and has a signed
+push webhook to Coolify. See [docs/gitea.md](docs/gitea.md) for login,
+operations, backup and troubleshooting.
 
 ## Coolify
 
@@ -573,7 +578,7 @@ docs/index-explorer.md     Visualisation lab: views, build, roadmap, limitations
 services/templates/harness/  Harness (gitness) server + private rootless pipeline daemon
 harness.nix                NixOS module: deploy Harness on 127.0.0.1:3001
 docs/harness.md            Harness: endpoints, isolation model, pipelines, backup
-gitea.nix                  NixOS module: native Gitea on 127.0.0.1:3002 and git SSH 2222
+gitea.nix                  NixOS module: native Gitea (HTTP tailnet/Coolify, git SSH 2222)
 docs/gitea.md              Gitea: login, endpoints, operations, backup
 services/templates/coolify/  Coolify compose templates and upstream upgrade scripts
 coolify.nix                NixOS module: Coolify on 127.0.0.1:8001, bootstrapped in /data/coolify

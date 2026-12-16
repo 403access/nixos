@@ -213,14 +213,21 @@ metrics features and is the main exception to the isolation model of
 Disable `myCoolify.enable` and remove `/data/coolify` if a full root-equivalent
 Docker control plane is not wanted. See [`docs/coolify.md`](docs/coolify.md).
 
-## Gitea is a local service
+## Gitea HTTP is reachable from Tailscale and Coolify's Docker network
 
-`myGitea` listens on loopback only (`127.0.0.1:3002` web, `127.0.0.1:2222`
-built-in SSH) and is not exposed by the firewall. Access is through an SSH
-tunnel or Tailscale Serve. The bootstrap admin password lives at
-`/var/lib/gitea/secrets/admin_password` (mode 0600, owned by `gitea`); protect
-backups of `/var/lib/gitea` and change the initial password in the UI. Public
-registration is disabled.
+`myGitea` keeps its built-in SSH server on loopback (`127.0.0.1:2222`), but
+its HTTP listener is bound to `0.0.0.0:3002` so Tailscale clients
+(`http://nixos.tail8e6471.ts.net:3002/`) and Coolify's deployment helper on
+the `coolify` Docker network (`172.22.0.0/16`) can clone repositories and
+reach the web UI. The host firewall blocks port `3002` from the LAN, and
+`openFirewall` remains `false`. Loopback SSH tunnels remain available.
+
+The Gitea admin password lives at `/var/lib/gitea/secrets/admin_password`
+(mode 0600, owned by `gitea`); protect backups of `/var/lib/gitea` and change
+the initial password in the UI. Public registration is disabled.
+`webhook.ALLOWED_HOST_LIST` includes `loopback` so organization webhooks can
+deliver signed push events to Coolify on `127.0.0.1:8001`; external webhooks
+remain allowed as well.
 
 ## Not a risk, but worth knowing
 

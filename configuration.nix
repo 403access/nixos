@@ -156,11 +156,14 @@
     ocriaNano = false;
   };
 
-  # Gitea on the host (loopback web UI 127.0.0.1:3002 and git SSH 127.0.0.1:2222).
+  # Gitea on the host. HTTP listens on all interfaces so the Tailscale interface
+  # and Coolify's Docker network can reach it; the firewall still blocks the
+  # LAN, and git SSH stays on loopback at 127.0.0.1:2222.
   myGitea = {
     enable = true;
     port = 3002;
     sshPort = 2222;
+    bindAddress = "0.0.0.0";
   };
 
   # Coolify on the host (loopback dashboard 127.0.0.1:8001). It manages the
@@ -204,6 +207,8 @@
      "8.8.8.8"
      "8.8.4.4"
   ];
+
+
   # Pick only one of the below networking options.
   # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
   # networking.networkmanager.enable = true;  # Easiest to use and most distros use this by default.
