@@ -74,6 +74,7 @@
       ./ocr-lab.nix
       ./gitea.nix
       ./coolify.nix
+      ./verdaccio.nix
     ];
 
   # Choose the desktop profile.  `xfce` preserves the original setup;
@@ -173,6 +174,15 @@
     port = 8001;
     realtimePort = 6001;
     terminalPort = 6002;
+  };
+
+  # Verdaccio private npm registry on the host. HTTP is published on the
+  # Tailscale address so Tailscale and Coolify's Docker network can reach it
+  # without exposing the Docker port to the LAN. State lives in /var/lib/verdaccio.
+  myVerdaccio = {
+    enable = true;
+    port = 4873;
+    bindAddress = "100.86.218.104";
   };
 
   nixpkgs.config.allowUnfree = true;

@@ -23,7 +23,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
 - **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the Index Explorer compares UMAP/t-SNE/PCA projections, HDBSCAN clusters, ten aggregate visualisations (word cloud, 3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubbles, violins), chunk browsing and text/vector/hybrid retrieval, and Datasette offers generic SQL over a snapshot; the indexer cannot write to the pool.
 - **OCR Lab** — a CPU-first benchmark for Tesseract, OCRia, MiniCPM-OCR and Jev on the same read-only pool, with layered references, quality/quantity metrics, combination strategies, a React dashboard, a forkable visual pipeline studio with simulations/tests, Docusaurus docs and a marketing site.
-- **Host services** — Gitea runs as a native NixOS service (loopback SSH; HTTP on loopback and Tailscale with LAN firewalled); Coolify runs in Docker with its dashboard on loopback, manages the host Docker daemon through a dedicated root SSH key, and receives Gitea push webhooks for deployments. See [`docs/gitea.md`](docs/gitea.md) and [`docs/coolify.md`](docs/coolify.md).
+- **Host services** — Gitea runs as a native NixOS service (loopback SSH; HTTP on loopback and Tailscale with LAN firewalled); Verdaccio runs as a private npm registry in hardened Docker with HTTP on the Tailscale address for Tailscale/Coolify (LAN not exposed); Coolify runs in Docker with its dashboard on loopback, manages the host Docker daemon through a dedicated root SSH key, and receives Gitea push webhooks for deployments. See [`docs/gitea.md`](docs/gitea.md), [`docs/verdaccio.md`](docs/verdaccio.md) and [`docs/coolify.md`](docs/coolify.md).
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
 - **Peripherals** — Logitech receiver details, paired devices, battery, signal strength, and firmware, read over HID++.
 - **Agent sandboxes** — untrusted agents and their Docker containers run in KVM microVMs with a separate kernel and network namespace. The host can reach a sandbox; a sandbox cannot reach the host or another sandbox. Work is shared only through an exclusive workspace or explicit `--share` folders. The web console and iOS app can list, create, start, stop, remove and read logs from sandboxes.
@@ -229,6 +229,30 @@ organisations have `.profile` READMEs with category-grouped repository tables.
 The organization **Bravecrumb Innovations UG** (`bravecrumb-innovations-ug`)
 also has a signed push webhook to Coolify. See [docs/gitea.md](docs/gitea.md)
 for login, profiles, operations, backup and troubleshooting.
+
+## Verdaccio
+
+`myVerdaccio` runs [Verdaccio](https://verdaccio.org/) as a private npm
+registry in hardened Docker on the host. HTTP is published on the Tailscale
+address `100.86.218.104:4873` so Tailscale clients
+(`http://nixos.tail8e6471.ts.net:4873/`) and Coolify's Docker network can
+reach it; Docker-published ports bypass the NixOS INPUT firewall, so binding
+the Tailscale address (not `0.0.0.0`) keeps the LAN blocked.
+
+```nix
+myVerdaccio = {
+  enable = true;
+  port = 4873;                    # host port
+  bindAddress = "100.86.218.104"; # Tailscale address; LAN not exposed
+};
+```
+
+The bootstrap user is `admin`; its generated password is at
+`/var/lib/verdaccio/secrets/admin_password`. State lives under
+`/var/lib/verdaccio` (packages, htpasswd, config, secrets). Registration is
+disabled and only authenticated users may publish. See
+[docs/verdaccio.md](docs/verdaccio.md) for npm usage, backup, upgrades and
+troubleshooting.
 
 ## Coolify
 
@@ -582,6 +606,9 @@ harness.nix                NixOS module: deploy Harness on 127.0.0.1:3001
 docs/harness.md            Harness: endpoints, isolation model, pipelines, backup
 gitea.nix                  NixOS module: native Gitea (HTTP tailnet/Coolify, git SSH 2222)
 docs/gitea.md              Gitea: login, endpoints, repositories/profiles, operations, backup
+services/templates/verdaccio/  Verdaccio hardened npm registry compose file
+verdaccio.nix              NixOS module: Verdaccio npm registry (HTTP tailnet/Coolify), state /var/lib/verdaccio
+docs/verdaccio.md          Verdaccio: npm registry, admin login, state, backup, upgrades
 services/templates/coolify/  Coolify compose templates and upstream upgrade scripts
 coolify.nix                NixOS module: Coolify on 127.0.0.1:8001, bootstrapped in /data/coolify
 scripts/coolify-start.sh   Coolify state/env bootstrap and compose startup

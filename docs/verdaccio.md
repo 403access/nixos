@@ -1,0 +1,166 @@
+# Verdaccio
+
+`myVerdaccio` runs [Verdaccio](https://verdaccio.org/) as a private npm
+registry on the host in Docker. It is defined in `verdaccio.nix` and enabled
+in `configuration.nix`. Verdaccio is not packaged in nixpkgs, so the module
+runs the pinned `verdaccio/verdaccio` image with a hardened compose file from
+`services/templates/verdaccio/`.
+
+## Endpoints
+
+| Service | Address |
+| --- | --- |
+| Web UI / npm registry (Tailscale) | <http://nixos.tail8e6471.ts.net:4873/> (tailnet only) |
+| Published host address | `100.86.218.104:4873` (Tailscale interface) |
+| Container port | `4873` |
+
+The HTTP listener is published on the host's Tailscale address
+(`100.86.218.104:4873`) so Tailscale clients and Coolify's `coolify` Docker
+network (`172.22.0.0/16`) can reach the registry. Docker-published ports
+bypass the NixOS INPUT firewall, so binding the Tailscale address instead of
+`0.0.0.0` is what keeps port `4873` unreachable from the LAN. From another
+machine either use the Tailscale URL or tunnel the port:
+
+```bash
+ssh -N -L 4873:100.86.218.104:4873 nixos@192.168.178.5
+```
+
+Then open <http://127.0.0.1:4873/>.
+
+## Configuration
+
+```nix
+myVerdaccio = {
+  enable = true;
+  port = 4873;                       # host port
+  bindAddress = "100.86.218.104";    # Tailscale address (not the LAN)
+  adminUser = "admin";               # bootstrap user seeded once
+  image = "docker.io/verdaccio/verdaccio:7.2.0";
+};
+```
+
+The default `settings` generate a `config.yaml` with:
+
+- `storage` under `/verdaccio/storage/data`
+- bcrypt `htpasswd` authentication at `/verdaccio/storage/htpasswd`
+- `max_users = -1` (self-registration disabled; only the bootstrap admin exists)
+- anonymous read access (`access: $all`) and authenticated
+  publish/unpublish (`publish/unpublish: $authenticated`)
+- the `npmjs` uplink proxying and caching packages from `https://registry.npmjs.org/`
+
+Set `myVerdaccio.settings` to override the generated Verdaccio configuration;
+keep using container paths for `storage`, `plugins` and `auth.htpasswd.file`.
+
+## First login
+
+The bootstrap admin account is seeded into the htpasswd file on first start:
+
+- Username: `admin`
+- Password: generated at `/var/lib/verdaccio/secrets/admin_password`
+
+```bash
+sudo cat /var/lib/verdaccio/secrets/admin_password
+```
+
+Use it to log in at <http://nixos.tail8e6471.ts.net:4873/> or with npm:
+
+```bash
+npm login --registry http://nixos.tail8e6471.ts.net:4873/ --auth-type=legacy
+```
+
+Verdaccio 7 accepts Basic auth on the login endpoint (`basicLogin: true` in
+the generated config), so `npm login` prompts for the username and password
+from the files above.
+
+The password file is only used to seed the htpasswd file once; later password
+changes made through the registry are preserved across restarts and rebuilds.
+The seeded admin is the only user because registration is disabled.
+
+## Using the registry
+
+```bash
+npm config set registry http://nixos.tail8e6471.ts.net:4873/
+npm whoami --registry http://nixos.tail8e6471.ts.net:4873/
+npm publish
+```
+
+To point a single project at the registry, add a `.npmrc`:
+
+```ini
+registry=http://nixos.tail8e6471.ts.net:4873/
+```
+
+Packages not published privately are proxied to and cached from npmjs.org.
+Coolify deployment containers on the `coolify` Docker network can use
+`http://nixos.tail8e6471.ts.net:4873/` (the firewall rule allows that subnet
+in, as with Gitea).
+
+## How it runs
+
+`verdaccio.service` is a oneshot systemd unit that runs the module's start
+script and then starts the compose stack. On every start it:
+
+1. Creates `/var/lib/verdaccio/{conf,storage,secrets}` and fixes ownership for
+   the image user (`10001:65533`).
+2. Installs `compose.yaml` from `services/templates/verdaccio/` and writes the
+   generated `config.yaml` read-only into the container.
+3. Generates the admin password if missing and seeds `htpasswd` if missing.
+4. Starts the hardened `verdaccio` container.
+
+The container runs with `read_only: true`, all capabilities dropped,
+`no-new-privileges`, a pids limit, a read-only config mount and only the
+storage directory bind-mounted writable. No host Docker socket is mounted.
+The compose file uses `/var/lib/verdaccio/...` defaults for the config and
+storage mounts, so manual `docker compose -f /var/lib/verdaccio/compose.yaml`
+commands work without exporting the systemd unit's environment.
+
+## State and backup
+
+```text
+/var/lib/verdaccio/
+  compose.yaml
+  conf/config.yaml       generated from myVerdaccio.settings
+  storage/data/          package metadata and tarballs
+  storage/htpasswd       registry users (bcrypt hashes)
+  secrets/admin_password bootstrap admin password
+```
+
+For a consistent backup, stop the service, copy `/var/lib/verdaccio` and
+start it again:
+
+```bash
+sudo systemctl stop verdaccio
+sudo tar -C /var/lib -czf /mnt/tank/backup/verdaccio-data.tgz verdaccio
+sudo systemctl start verdaccio
+```
+
+The archive contains the private packages, credentials and bootstrap admin
+password; protect it accordingly.
+
+## Operations
+
+```bash
+sudo systemctl status verdaccio
+sudo systemctl restart verdaccio
+sudo journalctl -u verdaccio -n 100 --no-pager
+sudo docker compose -f /var/lib/verdaccio/compose.yaml ps
+sudo docker compose -f /var/lib/verdaccio/compose.yaml logs -f verdaccio
+```
+
+## Upgrades
+
+The image tag is pinned by `myVerdaccio.image`. Change the tag in
+`configuration.nix` and run `nixos-rebuild switch` to pull the new image and
+recreate the container. Package storage and users stay under
+`/var/lib/verdaccio`.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Web UI / registry unavailable | `ss -ltn | grep 4873`; `journalctl -u verdaccio -n 100`; `docker compose -f /var/lib/verdaccio/compose.yaml ps` |
+| Container exits immediately | `docker compose -f /var/lib/verdaccio/compose.yaml logs verdaccio`; verify `/var/lib/verdaccio/storage` is owned by `10001:65533` |
+| Login rejected | `sudo cat /var/lib/verdaccio/secrets/admin_password`; check `/var/lib/verdaccio/storage/htpasswd` exists and is readable |
+| Registration rejected | expected: `max_users: -1` disables self-registration; the bootstrap admin is the only user |
+| Cannot publish | confirm you ran `npm login --registry http://nixos.tail8e6471.ts.net:4873/`; publish requires an authenticated user |
+| Tailscale clients cannot connect | check `ss -ltn | grep 4873` shows the Tailscale address (`100.86.218.104:4873`) and that `myVerdaccio.bindAddress` is set to it |

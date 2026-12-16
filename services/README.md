@@ -41,6 +41,12 @@ Host-level services live outside `/var/lib/projects`:
   `/var/lib/gitea`. HTTP listens on `:3002` for Tailscale/Coolify (LAN
   firewalled) and built-in SSH stays on loopback `127.0.0.1:2222`. See
   [`docs/gitea.md`](../docs/gitea.md).
+- **Verdaccio** (`myVerdaccio`, `verdaccio.nix`) is a private npm registry in
+  hardened Docker with state in `/var/lib/verdaccio`. HTTP is published on the
+  Tailscale address `100.86.218.104:4873` for Tailscale/Coolify without
+  exposing it to the LAN, and its admin password is generated at
+  `/var/lib/verdaccio/secrets/admin_password`. See
+  [`docs/verdaccio.md`](../docs/verdaccio.md).
 - **Coolify** (`myCoolify`, `coolify.nix`) is a deployment platform that
   manages the host Docker daemon over root SSH. Its state and compose files
   live in `/data/coolify` (not `/var/lib/projects`), and its dashboard is

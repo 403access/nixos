@@ -1,0 +1,39 @@
+# Verdaccio private npm registry.
+#
+# Runs unprivileged (image UID/GID 10001:65533), read-only root filesystem,
+# all capabilities dropped, no new privileges and no host Docker socket.
+# State is bind-mounted from /var/lib/verdaccio by the myVerdaccio module.
+name: verdaccio
+
+services:
+  verdaccio:
+    image: ${VERDACCIO_IMAGE:-docker.io/verdaccio/verdaccio:7.2.0}
+    restart: unless-stopped
+    user: "10001:65533"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      VERDACCIO_PROTOCOL: http
+      VERDACCIO_ADDRESS: 0.0.0.0
+      VERDACCIO_PORT: "4873"
+      HOME: /tmp
+    volumes:
+      - ${VERDACCIO_CONFIG_FILE:-/var/lib/verdaccio/conf/config.yaml}:/verdaccio/conf/config.yaml:ro
+      - ${VERDACCIO_STORAGE_DIR:-/var/lib/verdaccio/storage}:/verdaccio/storage
+    ports:
+      - "${VERDACCIO_BIND_ADDRESS:-127.0.0.1}:${VERDACCIO_HOST_PORT:-4873}:4873"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "wget -q -O /dev/null http://127.0.0.1:4873/-/ping || exit 1"
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3

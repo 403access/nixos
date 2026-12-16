@@ -237,6 +237,29 @@ names are therefore readable by unauthenticated clients that can reach port
 ACLs can further restrict access; remove private entries from `.profile`
 READMEs if private names must not be visible on the tailnet.
 
+## Verdaccio HTTP is reachable from Tailscale and Coolify's Docker network
+
+`myVerdaccio` runs Verdaccio in a hardened Docker container with its HTTP
+port published only on the Tailscale address (`100.86.218.104:4873`) so
+Tailscale clients (`http://nixos.tail8e6471.ts.net:4873/`) and Coolify's
+deployment containers on the `coolify` Docker network (`172.22.0.0/16`) can
+use the private npm registry. Docker-published ports bypass the NixOS INPUT
+firewall, so binding the Tailscale interface address rather than `0.0.0.0`
+is what keeps the registry off the LAN; no host port is opened in the
+firewall. The container drops all capabilities, sets `no-new-privileges`, uses
+a read-only root filesystem and does not mount the host Docker socket; only
+`/var/lib/verdaccio/storage` is writable.
+
+The bootstrap admin password lives at
+`/var/lib/verdaccio/secrets/admin_password` (mode 0600, root-owned) and the
+bcrypt htpasswd file at `/var/lib/verdaccio/storage/htpasswd` (mode 0600,
+owned by the container user). Protect backups of `/var/lib/verdaccio`.
+Self-registration is disabled (`max_users: -1`); anonymous clients on the
+tailnet can read/proxy packages (`access: $all`), while publishing and
+unpublishing require authentication (`$authenticated`). Tighten
+`myVerdaccio.settings.packages` to require authentication for access if the
+registry should not be readable anonymously.
+
 ## Not a risk, but worth knowing
 
 - `/etc/nixos` is **not** a git checkout. Pulling the GitHub repo into
