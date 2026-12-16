@@ -103,6 +103,43 @@ controls the host written into Gitea's generated links; the loopback value
 works for local tunnels, while `nixos.tail8e6471.ts.net` can be used when all
 clients access Gitea over Tailscale.
 
+## Repositories and profile pages
+
+Gitea hosts 146 repositories: 145 migrated from GitHub (account `403access`
+and its organisations, with GitHub left untouched) plus the existing
+`bravecrumb-innovations-ug/demo-compose` repository. Personal repositories
+live under the `nixos` user; organisation repositories live under
+same-named Gitea organisations.
+
+| Owner | Repositories | Source |
+| --- | ---: | --- |
+| `nixos` | 69 | GitHub `403access` (personal) |
+| `AgileEyes` | 21 | GitHub organisation |
+| `BeataraLabs` | 2 | GitHub organisation |
+| `bonuz-market-archive` | 35 | GitHub organisation |
+| `BotPotter` | 2 | GitHub organisation |
+| `bravecrumb-innovations-ug` | 1 | Local (`demo-compose`) |
+| `NeuralCombat` | 2 | GitHub organisation |
+| `savegame-labs` | 1 | GitHub organisation |
+| `SolaceMarket` | 1 | GitHub organisation |
+| `WalletWick` | 3 | GitHub organisation |
+| `webxauth` | 9 | GitHub organisation |
+
+Each user and organisation has a public `.profile` repository containing a
+`README.md`; Gitea renders it as an Overview above the built-in repository
+list on the profile page (for example
+<http://nixos.tail8e6471.ts.net:3002/nixos>). The profile READMEs list all
+repositories in category-grouped Markdown tables with links, descriptions,
+languages and visibility.
+
+Gitea rewrites root-relative Markdown links in a `.profile` README under
+`/<owner>/.profile/src/branch/main/...`, so profile README links to
+repositories must use absolute URLs such as
+`http://nixos.tail8e6471.ts.net:3002/<owner>/<repo>`. Because the `.profile`
+repository must be public for Gitea to display it, private repository names
+listed in the README are visible on the tailnet. See
+[`../SECURITY.md`](../SECURITY.md#gitea-http-is-reachable-from-tailscale-and-coolifys-docker-network).
+
 ## Webhooks and Coolify
 
 The organization **Bravecrumb Innovations UG**

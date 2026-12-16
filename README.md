@@ -223,10 +223,12 @@ ssh -N -L 3002:127.0.0.1:3002 -L 2222:127.0.0.1:2222 nixos@192.168.178.5
 
 The initial admin is `nixos`; its generated password is at
 `/var/lib/gitea/secrets/admin_password`. State lives under `/var/lib/gitea`.
+Gitea hosts 145 repositories migrated from GitHub plus the local
+`bravecrumb-innovations-ug/demo-compose` repository; the `nixos` user and all
+organisations have `.profile` READMEs with category-grouped repository tables.
 The organization **Bravecrumb Innovations UG** (`bravecrumb-innovations-ug`)
-contains the `demo-compose` Docker Compose demo repository and has a signed
-push webhook to Coolify. See [docs/gitea.md](docs/gitea.md) for login,
-operations, backup and troubleshooting.
+also has a signed push webhook to Coolify. See [docs/gitea.md](docs/gitea.md)
+for login, profiles, operations, backup and troubleshooting.
 
 ## Coolify
 
@@ -579,7 +581,7 @@ services/templates/harness/  Harness (gitness) server + private rootless pipelin
 harness.nix                NixOS module: deploy Harness on 127.0.0.1:3001
 docs/harness.md            Harness: endpoints, isolation model, pipelines, backup
 gitea.nix                  NixOS module: native Gitea (HTTP tailnet/Coolify, git SSH 2222)
-docs/gitea.md              Gitea: login, endpoints, operations, backup
+docs/gitea.md              Gitea: login, endpoints, repositories/profiles, operations, backup
 services/templates/coolify/  Coolify compose templates and upstream upgrade scripts
 coolify.nix                NixOS module: Coolify on 127.0.0.1:8001, bootstrapped in /data/coolify
 scripts/coolify-start.sh   Coolify state/env bootstrap and compose startup

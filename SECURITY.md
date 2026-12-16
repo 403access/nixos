@@ -229,6 +229,14 @@ the initial password in the UI. Public registration is disabled.
 deliver signed push events to Coolify on `127.0.0.1:8001`; external webhooks
 remain allowed as well.
 
+Profile READMEs are stored in public `.profile` repositories (Gitea hides a
+private `.profile`), and the `nixos` and organisation profile READMEs list all
+repositories, including private ones, in category tables. Private repository
+names are therefore readable by unauthenticated clients that can reach port
+`3002` on the tailnet. The port stays firewalled from the LAN and Tailscale
+ACLs can further restrict access; remove private entries from `.profile`
+READMEs if private names must not be visible on the tailnet.
+
 ## Not a risk, but worth knowing
 
 - `/etc/nixos` is **not** a git checkout. Pulling the GitHub repo into
