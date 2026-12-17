@@ -241,6 +241,24 @@ services:
       GF_PATHS_LOGS: /var/log/grafana
       GF_PATHS_PLUGINS: /usr/share/grafana/plugins
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # External URL (used for OIDC callbacks and links) and optional Pocket
+      # ID single sign-on. Disabled unless myTankIndex.grafanaOidc.enable is
+      # set; the local admin password remains as break-glass.
+      GF_SERVER_ROOT_URL: "${GRAFANA_ROOT_URL:-http://127.0.0.1:3000/}"
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "${GRAFANA_OIDC_ENABLED:-false}"
+      GF_AUTH_GENERIC_OAUTH_NAME: "Pocket ID"
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: "${GRAFANA_OIDC_CLIENT_ID:-}"
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: "${GRAFANA_OIDC_CLIENT_SECRET:-}"
+      GF_AUTH_GENERIC_OAUTH_SCOPES: "openid email profile groups"
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: "${GRAFANA_OIDC_AUTH_URL:-https://nixos.tail8e6471.ts.net:8443/authorize}"
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: "${GRAFANA_OIDC_TOKEN_URL:-https://nixos.tail8e6471.ts.net:8443/api/oidc/token}"
+      GF_AUTH_GENERIC_OAUTH_API_URL: "${GRAFANA_OIDC_API_URL:-https://nixos.tail8e6471.ts.net:8443/api/oidc/userinfo}"
+      GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_NAME: "email:primary"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "false"
+      GF_AUTH_GENERIC_OAUTH_AUTO_LOGIN: "false"
+      GF_AUTH_GENERIC_OAUTH_VALIDATE_ID_TOKEN: "true"
+      GF_AUTH_GENERIC_OAUTH_JWK_SET_URL: "${GRAFANA_OIDC_JWKS_URL:-https://nixos.tail8e6471.ts.net:8443/.well-known/jwks.json}"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "${GRAFANA_OIDC_ROLE_ATTRIBUTE_PATH:-contains(groups[*], 'admins') && 'Admin' || 'Viewer'}"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
