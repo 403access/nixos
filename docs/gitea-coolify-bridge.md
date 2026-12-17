@@ -2,6 +2,9 @@
 
 `myGiteaCoolifyBridge` (`gitea-coolify-bridge.nix`) mirrors Coolify deployments
 into Gitea so CI/CD activity and deployments are visible where the code lives.
+The Coolify dashboard/pipeline links use the private `https://coolify.intern.olimo.me`
+namespace (Tailscale only); deployed URLs point at the public `https://<app>.olimo.me`
+apps or private `.preview.olimo.me` previews.
 
 ## What appears in Gitea
 
