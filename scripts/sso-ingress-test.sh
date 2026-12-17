@@ -18,16 +18,18 @@
 #     https://id.intern.olimo.me and all endpoints under that issuer
 #   * Gitea auth source, Coolify oauth_settings and Grafana env point at the new
 #     issuer; Gitea, Coolify and Grafana OIDC login starts redirect to the new
-#     issuer (no :8443)
+#     issuer (no :8443) and Pocket ID accepts each /authorize request (valid
+#     PKCE / client configuration, landing in the /interaction flow)
 #   * the Grafana and Coolify containers can fetch discovery over HTTPS on :443
 #
 # Peer mode checks:
 #   * id.intern.olimo.me resolves to the tailnet IP
 #   * discovery over Tailscale Serve :443 works and uses the new issuer
 #   * Gitea, Coolify and Grafana OIDC login starts redirect to the new issuer
-#     (no :8443)
+#     (no :8443) and Pocket ID accepts each /authorize request (interaction flow)
 #
-# Read-only: makes no changes.
+# Read-only except for starting unauthenticated /authorize attempts (no login
+# is completed and no settings are changed).
 set -uo pipefail
 
 MODE="${1:-}"
@@ -136,6 +138,25 @@ check_redirect() {
   case "$location" in
     *client_id=*) pass "$label Location has client_id" ;;
     *) fail "$label Location missing client_id ($location)" ;;
+  esac
+  if [ -z "$location" ]; then
+    return
+  fi
+  # Follow the app's redirect to Pocket ID /authorize. A request rejected for
+  # missing PKCE or bad client config redirects back with error=... instead of
+  # continuing to the /interaction flow.
+  local auth_headers auth_code auth_location
+  auth_headers=$(http_headers "$location")
+  auth_code=$(status_code "$auth_headers")
+  auth_location=$(header_value "$auth_headers" location)
+  case "$auth_code" in
+    302|303) pass "$label authorize endpoint: HTTP $auth_code" ;;
+    *) fail "$label authorize endpoint unexpected HTTP '${auth_code:-none}'" ;;
+  esac
+  case "$auth_location" in
+    /interaction*) pass "$label authorize request accepted (interaction flow)" ;;
+    *error=*) fail "$label authorize request rejected: $auth_location" ;;
+    *) fail "$label authorize request unexpected redirect: '$auth_location'" ;;
   esac
 }
 
