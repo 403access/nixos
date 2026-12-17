@@ -79,6 +79,7 @@
       ./pocket-id.nix
       ./gitea-coolify-bridge.nix
       ./npm-registry.nix
+      ./mail-relay.nix
     ];
 
   # Choose the desktop profile.  `xfce` preserves the original setup;
@@ -217,6 +218,16 @@
       enable = true;
       httpsPort = 8443;
     };
+  };
+
+  # Outbound-only SMTP relay to the Strato mailbox. Set the real Strato login
+  # below and write its password to
+  # /var/lib/mail-relay/secrets/upstream_password before sending mail. See
+  # docs/mail-relay.md.
+  myMailRelay = {
+    enable = true;
+    username = "replace-with-strato-mailbox@olimo.me";
+    allowedSenderDomains = [ "olimo.me" ];
   };
 
   # Mirror Coolify deployment pipelines, deployed URLs and PR preview URLs into

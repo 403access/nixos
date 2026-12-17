@@ -15,6 +15,7 @@ import type {
   FileListing,
   Job,
   LogsResponse,
+  MailRelaySnapshot,
   ProbeReport,
   ResourceHistory,
   ResourceHistoryMetric,
@@ -49,6 +50,7 @@ type LoadingKey =
   | "sessions"
   | "jobs"
   | "sandboxes"
+  | "mail"
   | "network";
 
 const STORAGE_KEY = "nixos-control.settings";
@@ -62,6 +64,7 @@ const EMPTY_LOADING: Record<LoadingKey, boolean> = {
   sessions: false,
   jobs: false,
   sandboxes: false,
+  mail: false,
   network: false,
 };
 
@@ -69,6 +72,7 @@ interface Store {
   settings: Settings | null;
   status: SystemStatus | null;
   services: ServiceUnit[];
+  mailRelay: MailRelaySnapshot | null;
   sandboxes: Sandbox[];
   sandboxList: SandboxList | null;
   storage: StorageSnapshot | null;
@@ -104,6 +108,7 @@ interface Store {
   }): Promise<ThemeApplyResult | null>;
   resetRdp(force?: boolean): Promise<RdpResetResult | null>;
   loadServices(): Promise<void>;
+  loadMailRelay(hours?: number): Promise<void>;
   loadSandboxes(): Promise<void>;
   performSandboxAction(name: string, action: string): Promise<string | null>;
   createSandbox(request: SandboxCreateRequest): Promise<Job | null>;
@@ -142,6 +147,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings | null>(loadSettings);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [services, setServices] = useState<ServiceUnit[]>([]);
+  const [mailRelay, setMailRelay] = useState<MailRelaySnapshot | null>(null);
   const [sandboxes, setSandboxes] = useState<Sandbox[]>([]);
   const [sandboxList, setSandboxList] = useState<SandboxList | null>(null);
   const [storage, setStorage] = useState<StorageSnapshot | null>(null);
@@ -310,6 +316,26 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       setLoadingKey("services", false);
     }
   }, [settings, setLoadingKey]);
+
+  const loadMailRelay = useCallback(
+    async (hours = 24) => {
+      if (!settings) {
+        return;
+      }
+      setLoadingKey("mail", true);
+      try {
+        setMailRelay(
+          await api.getMailRelay(settings.serverUrl, settings.token, hours),
+        );
+        setError(null);
+      } catch (cause) {
+        setError(api.errorMessage(cause));
+      } finally {
+        setLoadingKey("mail", false);
+      }
+    },
+    [settings, setLoadingKey],
+  );
 
   const loadSandboxes = useCallback(async () => {
     if (!settings) {
@@ -579,6 +605,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       setError(null);
       setStatus(null);
       setServices([]);
+      setMailRelay(null);
       setStorage(null);
       setGenerations([]);
       setPeripherals(null);
@@ -599,6 +626,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
     setSettings(null);
     setStatus(null);
     setServices([]);
+    setMailRelay(null);
     setSandboxes([]);
     setSandboxList(null);
     setStorage(null);
@@ -772,6 +800,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       settings,
       status,
       services,
+      mailRelay,
       sandboxes,
       sandboxList,
       storage,
@@ -797,6 +826,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       applyTheme,
       resetRdp,
       loadServices,
+      loadMailRelay,
       loadSandboxes,
       performSandboxAction,
       createSandbox,
@@ -824,6 +854,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       settings,
       status,
       services,
+      mailRelay,
       sandboxes,
       sandboxList,
       storage,
@@ -849,6 +880,7 @@ export function NixOSControlProvider({ children }: { children: ReactNode }) {
       applyTheme,
       resetRdp,
       loadServices,
+      loadMailRelay,
       loadSandboxes,
       performSandboxAction,
       createSandbox,

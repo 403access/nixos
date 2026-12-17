@@ -17,6 +17,9 @@ view directly. The `nixos-control.desktop` icon on the NixOS desktop uses
   journal logs.
 - **Sandboxes** — create, start, stop, restart and remove agent microVMs, and
   read their runtime logs.
+- **Mail relay** — Postfix queue, relayed/deferred/bounced/rejected events,
+  delivery analysis, hourly traffic, top senders/recipient domains, JSON report
+  export and a live refresh of the relay dashboard.
 - **Network** — host topology: default gateway and DNS, physical and virtual
   interfaces, bridge/VLAN membership, the routing table, Tailscale identity and
   the point-to-point links to sandbox network namespaces.

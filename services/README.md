@@ -53,6 +53,12 @@ Host-level services live outside `/var/lib/projects`:
   `100.86.218.104:4096` without exposing it to the LAN; the server password is
   generated at `/var/lib/opencode/secrets/server_password`. See
   [`docs/opencode.md`](../docs/opencode.md).
+- **Mail relay** (`myMailRelay`, `mail-relay.nix`) is an outbound-only Postfix
+  relay on host loopback, Docker subnets and the tailnet (port 587) that
+  authenticates to `smtp.strato.de` and enforces configured sender domains. Its
+  Strato password lives only at
+  `/var/lib/mail-relay/secrets/upstream_password`. See
+  [`docs/mail-relay.md`](../docs/mail-relay.md).
 - **Coolify** (`myCoolify`, `coolify.nix`) is a deployment platform that
   manages the host Docker daemon over root SSH. Its state and compose files
   live in `/data/coolify` (not `/var/lib/projects`), and its dashboard is

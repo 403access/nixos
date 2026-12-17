@@ -20,6 +20,7 @@ use crate::config::AppConfig;
 use crate::files::{FileBrowser, FileFilter, FileOptions, FileOrder, FileRequest, FileSort};
 use crate::history::{StatusHistory, StatusHistoryResponse};
 use crate::jobs::JobLauncher;
+use crate::mail::MailRelayProbe;
 use crate::models::{
     HistoryEntry, LoginSession, LogsResponse, SessionAction, SessionDetail, SessionSummary,
     SessionsResponse,
@@ -46,6 +47,7 @@ pub struct AppState {
     pub resources: Arc<dyn ResourceProbe>,
     pub rdp: Arc<dyn RdpReset>,
     pub files: Arc<dyn FileBrowser>,
+    pub mail_relay: Arc<dyn MailRelayProbe>,
     pub version: String,
 }
 
@@ -61,6 +63,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/themes/apply", post(apply_theme))
         .route("/api/rdp/reset", post(rdp_reset))
         .route("/api/peripherals", get(peripherals))
+        .route("/api/mail-relay", get(mail_relay))
         .route("/api/services", get(service_units))
         .route("/api/services/{unit}/{action}", post(service_action))
         .route("/api/services/{unit}/logs", get(service_logs))
@@ -680,6 +683,28 @@ fn start_rebuild_job(state: &AppState, action: &str) -> crate::jobs::Job {
         args,
         dir,
     )
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct MailRelayQuery {
+    hours: Option<String>,
+}
+
+async fn mail_relay(
+    State(state): State<AppState>,
+    Query(query): Query<MailRelayQuery>,
+) -> Response {
+    let hours = query
+        .hours
+        .as_deref()
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .unwrap_or(24)
+        .clamp(1, 168);
+    let probe = state.mail_relay.clone();
+    match blocking(move || probe.snapshot(hours)).await {
+        Ok(snapshot) => json_response(StatusCode::OK, &snapshot),
+        Err(()) => internal_error(),
+    }
 }
 
 async fn peripherals(State(state): State<AppState>) -> Response {

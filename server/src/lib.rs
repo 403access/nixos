@@ -5,6 +5,7 @@ pub mod config;
 pub mod files;
 pub mod history;
 pub mod jobs;
+pub mod mail;
 pub mod models;
 pub mod peripherals;
 pub mod rdp;

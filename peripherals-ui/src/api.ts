@@ -5,6 +5,7 @@ import type {
   HealthResponse,
   Job,
   LogsResponse,
+  MailRelaySnapshot,
   PoolStatusResponse,
   ProbeReport,
   ServiceUnit,
@@ -409,6 +410,18 @@ export function getPeripherals(
   token: string,
 ): Promise<ProbeReport> {
   return request<ProbeReport>(serverUrl, token, "/api/peripherals");
+}
+
+export function getMailRelay(
+  serverUrl: string,
+  token: string,
+  hours = 24,
+): Promise<MailRelaySnapshot> {
+  return request<MailRelaySnapshot>(
+    serverUrl,
+    token,
+    withQuery("/api/mail-relay", { hours }),
+  );
 }
 
 export function getSessions(

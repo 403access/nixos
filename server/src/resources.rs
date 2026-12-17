@@ -976,7 +976,7 @@ fn top_entries(mut entries: Vec<ResourceEntry>) -> Vec<ResourceEntry> {
         .map(|entry| (entry.unit.clone() + "\u{0}" + &entry.name, entry.clone()))
         .collect();
 
-    entries.sort_by(|left, right| right.memory_bytes.cmp(&left.memory_bytes));
+    entries.sort_by_key(|left| std::cmp::Reverse(left.memory_bytes));
     for entry in entries.iter().take(TOP_ENTRIES) {
         selected
             .entry(entry.unit.clone() + "\u{0}" + &entry.name)
@@ -1001,7 +1001,7 @@ fn top_processes(mut processes: Vec<ProcessEntry>) -> Vec<ProcessEntry> {
         .map(|process| (process.pid, process.clone()))
         .collect();
 
-    processes.sort_by(|left, right| right.memory_bytes.cmp(&left.memory_bytes));
+    processes.sort_by_key(|left| std::cmp::Reverse(left.memory_bytes));
     for process in processes.iter().take(TOP_PROCESSES) {
         selected
             .entry(process.pid)
