@@ -49,7 +49,7 @@ in
       environment = {
         COOLIFY_API_URL = "http://127.0.0.1:8001/api/v1";
         GITEA_API_URL = "http://127.0.0.1:3002/api/v1";
-        COOLIFY_PUBLIC_URL = "https://coolify.olimo.me";
+        COOLIFY_PUBLIC_URL = "https://coolify.intern.olimo.me";
         PREVIEW_BASE_DOMAIN = "olimo.me";
         STATE_FILE = "/var/lib/gitea-coolify-bridge/state.json";
       };
