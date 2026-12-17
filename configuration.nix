@@ -161,14 +161,20 @@
     ocriaNano = false;
   };
 
-  # Gitea on the host. HTTP listens on all interfaces so the Tailscale interface
-  # and Coolify's Docker network can reach it; the firewall still blocks the
-  # LAN, and git SSH stays on loopback at 127.0.0.1:2222.
+  # Gitea on the host. HTTP listens on all interfaces so Coolify's Docker
+  # network can reach it (and existing deployment clone URLs keep working);
+  # the Tailscale HTTPS URL (9443) is the canonical ROOT_URL for browsers and
+  # OIDC callbacks. Git SSH stays on loopback at 127.0.0.1:2222.
   myGitea = {
     enable = true;
     port = 3002;
     sshPort = 2222;
     bindAddress = "0.0.0.0";
+    publicUrl = "https://nixos.tail8e6471.ts.net:9443/";
+    tailscaleServe = {
+      enable = true;
+      httpsPort = 9443;
+    };
   };
 
   # Coolify on the host (loopback dashboard 127.0.0.1:8001). It manages the

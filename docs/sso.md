@@ -90,11 +90,11 @@ userinfo and JWKS endpoints.
   clients, set `publicUrl` accordingly, and disable `tailscaleServe` (the
   Caddy ingress lives in `olimo-me.nix`, outside this repository).
 - **OIDC redirect URIs must be HTTPS.** Pocket ID rejects `http://` callback
-  URLs except for localhost. In particular, Gitea's current
-  `http://nixos.tail8e6471.ts.net:3002` origin cannot be used as an OIDC
-  callback; put Gitea behind an HTTPS hostname (Caddy or another Tailscale
-  Serve HTTPS port) before enabling its OIDC authentication source. Do not
-  enable `ALLOW_INSECURE_CALLBACK_URLS` globally for production.
+  URLs except for localhost (`ALLOW_INSECURE_CALLBACK_URLS=false`). Gitea was
+  previously `http://nixos.tail8e6471.ts.net:3002`; Phase 2 publishes it at
+  `https://nixos.tail8e6471.ts.net:9443/` through Tailscale Serve and sets
+  `ROOT_URL` to that URL, while the legacy HTTP listener stays for Coolify
+  helper clones. Do not enable `ALLOW_INSECURE_CALLBACK_URLS` globally.
 - **Containers must resolve and reach `publicUrl`.** Coolify's helper
   containers already use `nixos.tail8e6471.ts.net` for Gitea, so the tailnet
   DNS name resolves there. Verify discovery from inside a container before
@@ -176,21 +176,89 @@ other host state; losing the key makes encrypted stored secrets unreadable.
 
 Create one confidential OIDC client per application in Pocket ID
 (**Administration → Clients**), restrict **Who can sign in** to the appropriate
-group, and use HTTPS redirect URIs.
+group (create an `admins` group and add your user to it), and use HTTPS
+redirect URIs.
 
-| Service | Integration | Redirect URI / notes |
+| Service | Integration | Redirect URI / state |
 | --- | --- | --- |
-| **Gitea** (`gitea.nix`) | Admin → Authentication Sources → OAuth2/OIDC | `https://<gitea-host>/user/oauth2/<source-name>/callback`; set `ROOT_URL`/`domain` to the HTTPS hostname first; keep local `nixos` admin as break-glass; git-over-SSH and API tokens unchanged |
-| **Coolify** (`coolify.nix`, 4.7.11) | Settings → Authentication → OpenID Connect | Copy the callback Coolify shows into the client; set issuer, client ID/secret, scopes `openid email profile`, PKCE; keep local root admin; do not auto-join every OIDC user to the Root team |
-| **Grafana** (`tank-index.nix`) | Generic OAuth via `GF_AUTH_GENERIC_OAUTH_*` env | Callback `https://<grafana-host>/login/generic_oauth`; map Pocket ID groups to Admin/Viewer; keep local admin fallback |
+| **Gitea** (`gitea.nix`, `docs/gitea.md`) | HTTPS via Tailscale Serve (port `9443`); Admin → Authentication Sources → OAuth2/OIDC | Callback `https://nixos.tail8e6471.ts.net:9443/user/oauth2/pocket-id/callback`; `publicUrl = "https://nixos.tail8e6471.ts.net:9443/"` sets `ROOT_URL`; legacy HTTP `:3002` remains for Coolify helper clones; keep local `nixos` admin as break-glass |
+| **Coolify** (`coolify.nix`, 4.7.11) | Settings → Authentication → OpenID Connect | Dashboard is `https://coolify.intern.olimo.me`; copy the callback Coolify displays into the Pocket ID client; issuer `https://nixos.tail8e6471.ts.net:8443`; scopes `openid email profile`; PKCE on; keep local root admin; leave auto-join to Root team off |
+| **Grafana** (`tank-index.nix`) | Generic OAuth env wiring in `tank-index.nix` + compose; HTTPS via Tailscale Serve (port `9444`) | Callback `https://nixos.tail8e6471.ts.net:9444/login/generic_oauth`; disabled until client files exist (steps below); maps Pocket ID group `admins` to Grafana Admin, other allowed groups to Viewer; keep local admin fallback |
 | **Coolify-deployed apps** | Native OIDC per app | For preview URLs use a shared BFF/proxy or wildcard callback URLs; verify app-specific redirect paths |
 | **Own apps** | OIDC clients (see below) | Callbacks `/auth/callback` or BFF-local paths |
+
+Gitea HTTPS is wired in `myGitea` (`publicUrl` plus `tailscaleServe` on
+`9443`); existing Tailscale direct HTTP on `3002` and the Coolify Docker
+firewall rule remain so current deployment clone URLs and webhooks do not
+break. Grafana's OIDC plumbing is implemented but disabled until you create
+the Pocket ID client and secret files.
+
+### Gitea OIDC
+
+1. In Pocket ID: **Administration → Clients → Add client**, name `Gitea`,
+   callback URL
+   `https://nixos.tail8e6471.ts.net:9443/user/oauth2/pocket-id/callback`,
+   allowed group `admins`; copy the client ID and secret.
+2. In Gitea: **Site Administration → Authentication Sources → Add
+   Authentication Source → OAuth2**:
+   - Name `pocket-id`, provider `OpenID Connect`
+   - Client ID/secret from Pocket ID
+   - Auto Discovery URL
+     `https://nixos.tail8e6471.ts.net:8443/.well-known/openid-configuration`
+   - Scopes `openid email profile groups`
+3. Keep the local authentication source; test with `pocket-id` in a private
+   browser window and log out/in; verify git-over-SSH and API tokens still work.
+
+### Coolify OIDC
+
+1. Confirm Coolify's instance URL is `https://coolify.intern.olimo.me` before
+   enabling OIDC so it generates the correct callback.
+2. In Coolify: **Settings → Authentication → OpenID Connect**: issuer
+   `https://nixos.tail8e6471.ts.net:8443`, client ID/secret, scopes including
+   `openid email profile`, PKCE and verified email enabled.
+3. Copy the redirect URI displayed by Coolify into the Pocket ID client's
+   callback URL. Keep the local root login; leave "Allow OIDC user creation"
+   off or create your mapped user deliberately rather than auto-joining Root.
+
+### Grafana OIDC
+
+1. In Pocket ID: add a confidential client named `Grafana` with callback URL
+   `https://nixos.tail8e6471.ts.net:9444/login/generic_oauth`, allowed group
+   `admins`; copy the client ID and secret.
+2. Store the credentials root-only (the directory `/var/lib/projects/tank-index`
+   is already `0700 root`):
+   ```bash
+   sudo install -d -m 0700 -o root -g root /var/lib/projects/tank-index/secrets
+   printf '%s' '<client-id>' | sudo tee /var/lib/projects/tank-index/secrets/pocket_id_client_id >/dev/null
+   printf '%s' '<client-secret>' | sudo tee /var/lib/projects/tank-index/secrets/pocket_id_client_secret >/dev/null
+   sudo chmod 0600 /var/lib/projects/tank-index/secrets/pocket_id_client_id \
+     /var/lib/projects/tank-index/secrets/pocket_id_client_secret
+   ```
+3. In `configuration.nix` set:
+   ```nix
+   myTankIndex.grafanaOidc = {
+     enable = true;
+     issuerUrl = "https://nixos.tail8e6471.ts.net:8443";
+     publicUrl = "https://nixos.tail8e6471.ts.net:9444/";
+     # clientIdFile / clientSecretFile default to the paths above
+     adminGroup = "admins";
+     tailscaleServe = { enable = true; httpsPort = 9444; };
+   };
+   ```
+   and run `sudo nixos-rebuild switch`. This starts
+   `tank-index-grafana-tailscale-serve.service`, sets Grafana's `root_url` and
+   `GF_AUTH_GENERIC_OAUTH_*`, validates ID tokens against the Pocket ID JWKS,
+   and maps `admins` to Grafana Admin (everyone else allowed becomes Viewer).
+4. Keep the local Grafana admin password as break-glass; update or create the
+   matching Grafana user with the same email as the Pocket ID user, then test
+   the **Sign in with Pocket ID** button in a private browser window.
 
 Operational notes:
 
 - **Coolify containers and the IdP**: confirm from a Coolify helper container
   that `https://nixos.tail8e6471.ts.net:8443/.well-known/openid-configuration`
-  is reachable before enabling an app.
+  is reachable before enabling an app. `pocket-id.nix` already allows the
+  Serve HTTPS port from Docker subnets, but verify on the live host.
 - **Break-glass**: keep one local admin account in each critical app, with
   its generated password stored root-only under the existing secrets paths.
   Do not delete local authentication sources until OIDC has been verified in a
@@ -295,12 +363,22 @@ Status legend: `[x]` done in repo, `[ ]` pending.
 
 ### Phase 2 — native OIDC
 
-- [ ] Put Gitea on HTTPS (Caddy hostname or Serve) and set its `ROOT_URL`.
-- [ ] Register Pocket ID clients for Coolify, Gitea and Grafana; enable OIDC
-      with local admin break-glass retained; verify logins and webhooks.
-- [ ] Choose the canonical hostnames for internal services
-      (`git.intern.olimo.me`, `coolify.intern.olimo.me`, etc.) and align
-      redirect URIs with them.
+- [x] Publish Gitea over HTTPS via Tailscale Serve (`myGitea.publicUrl` +
+      9443) so OIDC callbacks use HTTPS; legacy HTTP remains for Coolify.
+- [x] Add optional Grafana generic-OAuth/Tailscale Serve wiring
+      (`myTankIndex.grafanaOidc`, disabled until credentials exist).
+- [ ] On the host: `nixos-rebuild switch`, verify `gitea-tailscale-serve` and
+      that `https://nixos.tail8e6471.ts.net:9443/api/v1/version` answers.
+- [ ] Complete Pocket ID first-run, then create the `admins` group and the
+      Coolify, Gitea and Grafana clients.
+- [ ] Enable Gitea's OIDC authentication source (`pocket-id`) and verify
+      login, git-over-SSH and existing API tokens.
+- [ ] Enable Coolify generic OIDC and verify login with local root fallback.
+- [ ] Write Grafana client secrets, enable `myTankIndex.grafanaOidc`, rebuild
+      and verify sign-in, group role mapping and local admin fallback.
+- [ ] Align canonical hostnames for internal services
+      (`git.intern.olimo.me`, `coolify.intern.olimo.me`, etc.) and redirect
+      URIs with them if you move away from `*.ts.net`.
 
 ### Phase 3 — forward-auth
 

@@ -16,6 +16,27 @@ let
   adminPasswordFile = "${secretDir}/admin_password";
   adminUser = "nixos";
   adminEmail = "nixos@localhost";
+  rootUrl = if cfg.publicUrl != null then cfg.publicUrl
+    else "http://${cfg.domain}:${toString cfg.port}/";
+
+  tailscaleServeScript = pkgs.writeShellScript "gitea-tailscale-serve" ''
+    set +e
+    output=$(${pkgs.tailscale}/bin/tailscale serve --bg \
+      --https=${toString cfg.tailscaleServe.httpsPort} \
+      http://127.0.0.1:${toString cfg.port} 2>&1)
+    code=$?
+    printf '%s\n' "$output"
+    if [ "$code" -eq 0 ]; then
+      exit 0
+    fi
+    case "$output" in
+      *"Logged out."*|*"logged out"*|*"not logged in"*)
+        echo "Tailscale is logged out; skipping serve setup." >&2
+        exit 0
+        ;;
+    esac
+    exit "$code"
+  '';
 
   createAdmin = pkgs.writeShellApplication {
     name = "gitea-create-admin";
@@ -80,9 +101,51 @@ in
       default = false;
       description = "Open the web and SSH ports in the host firewall.";
     };
+
+    publicUrl = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "https://nixos.tail8e6471.ts.net:9443/";
+      description = ''
+        External base URL with trailing slash, written into Gitea's ROOT_URL.
+        Set this when Gitea is served over HTTPS (Tailscale Serve or another
+        reverse proxy); OIDC authentication sources require an HTTPS callback.
+        When null, `http://<domain>:<port>/` is used.
+      '';
+    };
+
+    tailscaleServe = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Publish the Gitea web UI through Tailscale Serve with automatic
+          HTTPS. Requires `services.tailscale` and HTTPS certificates for the
+          tailnet. The loopback listener and the direct HTTP port stay
+          available for Coolify and existing callers.
+        '';
+      };
+
+      httpsPort = lib.mkOption {
+        type = lib.types.port;
+        default = 9443;
+        description = "Tailscale Serve HTTPS port for the Gitea web UI.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = cfg.publicUrl == null || lib.hasSuffix "/" cfg.publicUrl;
+        message = "myGitea.publicUrl must end with a trailing slash.";
+      }
+      {
+        assertion = !(cfg.tailscaleServe.enable && cfg.publicUrl == null);
+        message = "myGitea.publicUrl is required when tailscaleServe.enable is true.";
+      }
+    ];
+
     services.gitea = {
       enable = true;
       appName = "Gitea";
@@ -90,11 +153,12 @@ in
 
       settings = {
         server = {
+          # The listener stays plain HTTP; TLS terminates at Tailscale Serve.
           PROTOCOL = "http";
           HTTP_ADDR = cfg.bindAddress;
           HTTP_PORT = cfg.port;
           DOMAIN = cfg.domain;
-          ROOT_URL = "http://${cfg.domain}:${toString cfg.port}/";
+          ROOT_URL = rootUrl;
           SSH_DOMAIN = cfg.domain;
           SSH_PORT = cfg.sshPort;
           SSH_LISTEN_HOST = cfg.sshBindAddress;
@@ -174,5 +238,28 @@ in
         ExecStart = "${createAdmin}/bin/gitea-create-admin";
       };
     };
+
+    systemd.services.gitea-tailscale-serve = lib.mkIf
+      (cfg.tailscaleServe.enable && config.services.tailscale.enable)
+      {
+        description = "Expose Gitea through Tailscale Serve";
+        wantedBy = [ "multi-user.target" ];
+        after = [
+          "tailscaled.service"
+          "gitea.service"
+          "network-online.target"
+        ];
+        wants = [
+          "gitea.service"
+          "network-online.target"
+        ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          Restart = "on-failure";
+          RestartSec = 30;
+          ExecStart = tailscaleServeScript;
+        };
+      };
   };
 }

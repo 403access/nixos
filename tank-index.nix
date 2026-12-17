@@ -38,6 +38,25 @@ let
     ];
     text = builtins.readFile ./scripts/tank-index-watchdog.sh;
   };
+  oidcIssuer = lib.removeSuffix "/" cfg.grafanaOidc.issuerUrl;
+  grafanaTailscaleServeScript = pkgs.writeShellScript "tank-index-grafana-tailscale-serve" ''
+    set +e
+    output=$(${pkgs.tailscale}/bin/tailscale serve --bg \
+      --https=${toString cfg.grafanaOidc.tailscaleServe.httpsPort} \
+      http://127.0.0.1:${toString cfg.port} 2>&1)
+    code=$?
+    printf '%s\n' "$output"
+    if [ "$code" -eq 0 ]; then
+      exit 0
+    fi
+    case "$output" in
+      *"Logged out."*|*"logged out"*|*"not logged in"*)
+        echo "Tailscale is logged out; skipping serve setup." >&2
+        exit 0
+        ;;
+    esac
+    exit "$code"
+  '';
 
   start = pkgs.writeShellScript "tank-index-start" ''
     set -euo pipefail
@@ -58,6 +77,17 @@ let
     # UID 472; the directory stays 0700 root, so host users cannot read it.
     ${pkgs.coreutils}/bin/chmod 0644 "${projectDir}/secrets/grafana_admin_password"
 
+    ${lib.optionalString cfg.grafanaOidc.enable ''
+      for file in ${lib.escapeShellArg cfg.grafanaOidc.clientIdFile} ${lib.escapeShellArg cfg.grafanaOidc.clientSecretFile}; do
+        if [ ! -s "$file" ]; then
+          printf 'tank-index: Grafana OIDC is enabled but %s is missing or empty\n' "$file" >&2
+          exit 1
+        fi
+      done
+      export GRAFANA_OIDC_CLIENT_ID="$(${pkgs.coreutils}/bin/cat ${lib.escapeShellArg cfg.grafanaOidc.clientIdFile})"
+      export GRAFANA_OIDC_CLIENT_SECRET="$(${pkgs.coreutils}/bin/cat ${lib.escapeShellArg cfg.grafanaOidc.clientSecretFile})"
+    ''}
+
     if ! ${pkgs.util-linux}/bin/mountpoint -q "${cfg.tankPath}"; then
       printf 'tank-index: %s is not mounted; refusing to index an empty path\n' \
         "${cfg.tankPath}" >&2
@@ -75,6 +105,70 @@ in
       type = lib.types.port;
       default = 3000;
       description = "Loopback TCP port for the Grafana web UI.";
+    };
+
+    grafanaOidc = {
+      enable = lib.mkEnableOption "Grafana login through Pocket ID OIDC";
+
+      issuerUrl = lib.mkOption {
+        type = lib.types.str;
+        default = "https://nixos.tail8e6471.ts.net:8443";
+        description = ''
+          Pocket ID issuer URL without a trailing slash. Grafana's generic
+          OAuth endpoints are derived as `/authorize`, `/api/oidc/token`,
+          `/api/oidc/userinfo` and `/.well-known/jwks.json`.
+        '';
+      };
+
+      publicUrl = lib.mkOption {
+        type = lib.types.str;
+        default = "https://nixos.tail8e6471.ts.net:9444/";
+        description = ''
+          External Grafana base URL with trailing slash. Used as Grafana's
+          `root_url` and as the base of the OIDC callback
+          `<publicUrl>login/generic_oauth`; register that callback in the
+          Pocket ID client.
+        '';
+      };
+
+      clientIdFile = lib.mkOption {
+        type = lib.types.str;
+        default = "/var/lib/projects/tank-index/secrets/pocket_id_client_id";
+        description = "Root-only file containing the Pocket ID client ID.";
+      };
+
+      clientSecretFile = lib.mkOption {
+        type = lib.types.str;
+        default = "/var/lib/projects/tank-index/secrets/pocket_id_client_secret";
+        description = "Root-only file containing the Pocket ID client secret.";
+      };
+
+      adminGroup = lib.mkOption {
+        type = lib.types.str;
+        default = "admins";
+        description = ''
+          Pocket ID group name mapped to the Grafana Admin role. Members of
+          any other allowed Pocket ID group are mapped to Viewer.
+        '';
+      };
+
+      tailscaleServe = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = ''
+            Publish Grafana through Tailscale Serve with automatic HTTPS so
+            the OIDC callback uses a trusted HTTPS origin. Disable when
+            `publicUrl` is served by Caddy/Traefik instead.
+          '';
+        };
+
+        httpsPort = lib.mkOption {
+          type = lib.types.port;
+          default = 9444;
+          description = "Tailscale Serve HTTPS port for Grafana.";
+        };
+      };
     };
 
     mcpPort = lib.mkOption {
@@ -276,6 +370,13 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = !cfg.grafanaOidc.enable || lib.hasSuffix "/" cfg.grafanaOidc.publicUrl;
+        message = "myTankIndex.grafanaOidc.publicUrl must end with a trailing slash.";
+      }
+    ];
+
     # The stack lives under myServices.dataRoot next to the other projects.
     myServices.enable = lib.mkDefault true;
     virtualisation.docker.enable = lib.mkDefault true;
@@ -290,6 +391,16 @@ in
       environment = {
         TANK_PATH = cfg.tankPath;
         GRAFANA_PORT = toString cfg.port;
+        GRAFANA_ROOT_URL =
+          if cfg.grafanaOidc.enable then cfg.grafanaOidc.publicUrl
+          else "http://127.0.0.1:${toString cfg.port}/";
+        GRAFANA_OIDC_ENABLED = if cfg.grafanaOidc.enable then "true" else "false";
+        GRAFANA_OIDC_AUTH_URL = "${oidcIssuer}/authorize";
+        GRAFANA_OIDC_TOKEN_URL = "${oidcIssuer}/api/oidc/token";
+        GRAFANA_OIDC_API_URL = "${oidcIssuer}/api/oidc/userinfo";
+        GRAFANA_OIDC_JWKS_URL = "${oidcIssuer}/.well-known/jwks.json";
+        GRAFANA_OIDC_ROLE_ATTRIBUTE_PATH =
+          "contains(groups[*], '${cfg.grafanaOidc.adminGroup}') && 'Admin' || 'Viewer'";
         MCP_PORT = toString cfg.mcpPort;
         EXPLORER_PORT = toString cfg.explorerPort;
         EXPLORER_SAMPLE = toString cfg.explorerSample;
@@ -326,6 +437,30 @@ in
         RestartSec = "30s";
       };
     };
+
+    systemd.services.tank-index-grafana-tailscale-serve = lib.mkIf
+      (cfg.grafanaOidc.enable && cfg.grafanaOidc.tailscaleServe.enable
+        && config.services.tailscale.enable)
+      {
+        description = "Expose tank-index Grafana through Tailscale Serve";
+        wantedBy = [ "multi-user.target" ];
+        after = [
+          "tailscaled.service"
+          "tank-index.service"
+          "network-online.target"
+        ];
+        wants = [
+          "tank-index.service"
+          "network-online.target"
+        ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          Restart = "on-failure";
+          RestartSec = 30;
+          ExecStart = grafanaTailscaleServeScript;
+        };
+      };
 
     systemd.services.tank-index-watchdog = lib.mkIf cfg.watchdogEnable {
       description = "Watchdog for the tank-index AI stack";
