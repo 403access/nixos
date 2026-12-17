@@ -17,7 +17,9 @@
 #   * discovery works via loopback, host hairpin and public URL, with issuer
 #     https://id.intern.olimo.me and all endpoints under that issuer
 #   * Gitea auth source, Coolify oauth_settings and Grafana env point at the new
-#     issuer; Gitea, Coolify and Grafana OIDC login starts redirect to the new
+#     issuer; Gitea's Pocket ID external identity is linked to the existing
+#     admin account (`nixos`) rather than a duplicate user; OIDC login starts
+#     from Gitea, Coolify and Grafana redirect to the new
 #     issuer (no :8443) and Pocket ID accepts each /authorize request (valid
 #     PKCE / client configuration, landing in the /interaction flow)
 #   * the Grafana and Coolify containers can fetch discovery over HTTPS on :443
@@ -255,6 +257,14 @@ db = sqlite3.connect("/var/lib/gitea/data/gitea.db")
 row = db.execute("select cfg from login_source where name = ?", ("pocket-id",)).fetchone()
 print(json.loads(row[0]).get("OpenIDConnectAutoDiscoveryURL", "") if row else "")' 2>/dev/null || true)
   assert_eq "Gitea auth-source discovery URL" "$ISSUER/.well-known/openid-configuration" "$gitea_discovery_url"
+
+  local gitea_link
+  gitea_link=$(python3 -c 'import sqlite3
+db = sqlite3.connect("/var/lib/gitea/data/gitea.db")
+q = "select u.name, u.is_admin from external_login_user e join login_source s on s.id = e.login_source_id join user u on u.id = e.user_id where s.name = ? and e.provider = ?"
+row = db.execute(q, ("pocket-id", "pocket-id")).fetchone()
+print(f"{row[0]}:{row[1]}" if row else "")' 2>/dev/null || true)
+  assert_eq "Gitea Pocket ID identity linked to admin account" "nixos:1" "$gitea_link"
 
   coolify_url=$(docker exec coolify-db psql -U coolify -d coolify -tAc \
     "select base_url from oauth_settings where provider = 'oidc';" 2>/dev/null | tr -d '[:space:]' || true)
