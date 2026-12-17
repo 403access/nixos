@@ -75,6 +75,7 @@
       ./gitea.nix
       ./coolify.nix
       ./verdaccio.nix
+      ./opencode.nix
       ./npm-registry.nix
     ];
 
@@ -183,6 +184,16 @@
   myVerdaccio = {
     enable = true;
     port = 4873;
+    bindAddress = "100.86.218.104";
+  };
+
+  # OpenCode server in hardened Docker on the host. HTTP is published on the
+  # Tailscale address so Tailscale clients can connect without exposing it to
+  # the LAN. State, workspace and the generated server password live in
+  # /var/lib/opencode. See docs/opencode.md.
+  myOpencode = {
+    enable = true;
+    port = 4096;
     bindAddress = "100.86.218.104";
   };
 

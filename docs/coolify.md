@@ -129,13 +129,26 @@ Create an organization or repository webhook in Gitea with content type
 `webhook.ALLOWED_HOST_LIST = "external,loopback"` so Gitea may deliver to the
 loopback Coolify endpoint.
 
-The deployed example uses the Gitea organization **Bravecrumb Innovations UG**
-(`bravecrumb-innovations-ug`) and the public repository `demo-compose` on
-branch `main`. Coolify's deployment helper container clones the repository from
-`http://nixos.tail8e6471.ts.net:3002/bravecrumb-innovations-ug/demo-compose.git`;
+The deployed examples use the Gitea organization **Bravecrumb Innovations UG**
+(`bravecrumb-innovations-ug`) and the public repositories `demo-compose` and
+`modular-ai-platform` on branch `main`. Coolify's deployment helper container
+clones them from
+`http://nixos.tail8e6471.ts.net:3002/bravecrumb-innovations-ug/<repo>.git`;
 Gitea's HTTP listener accepts Tailscale and the Coolify Docker subnet while
 the LAN remains firewalled. A push to `main` queues an automatic Coolify
 deployment.
+
+`modular-ai-platform` runs the core stack from
+`deploy/coolify/docker-compose.yml` (base directory `/deploy/coolify`), with
+PostgreSQL/pgvector, Redis, SeaweedFS, LiteLLM, Control/Query API, worker,
+mock services, and the nginx web studio. The compose file exposes no host
+ports; Coolify's proxy serves the web service at
+`http://modular-ai-platform.100.86.218.104.sslip.io` (the `sslip.io` hostname
+resolves to the host's Tailscale IP `100.86.218.104`). The `litellm` service
+builds `deploy/docker/Dockerfile.litellm` so its config is part of the image
+instead of a relative file mount. Application secrets (`POSTGRES_PASSWORD`,
+`QUERY_API_TOKEN_SECRET`, `AI_GATEWAY_API_KEY`) are generated in Coolify's
+environment variables, alongside the Verdaccio registry build variables.
 
 ## Operations
 

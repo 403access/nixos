@@ -260,6 +260,33 @@ unpublishing require authentication (`$authenticated`). Tighten
 `myVerdaccio.settings.packages` to require authentication for access if the
 registry should not be readable anonymously.
 
+## OpenCode server HTTP is reachable from Tailscale
+
+`myOpencode` runs the OpenCode server in a hardened Docker container with its
+HTTP port published only on the Tailscale address (`100.86.218.104:4096`) so
+Tailscale clients (`http://nixos.tail8e6471.ts.net:4096/`) can connect without
+exposing it to the LAN. Docker-published ports bypass the NixOS INPUT firewall,
+so binding the Tailscale interface address rather than `0.0.0.0` is what keeps
+the server off the LAN; no host port is opened in the firewall. The container
+runs as UID/GID `1000:1000` (`nixos`), drops all capabilities, sets
+`no-new-privileges`, uses a read-only root filesystem and does not mount the
+host Docker socket. Only `/var/lib/opencode/home` and the configured
+`workspaceDir` (default `/var/lib/opencode/workspace`) are writable.
+
+The generated HTTP Basic auth password lives at
+`/var/lib/opencode/secrets/server_password` (mode 0600, root-owned), and the
+compose `env_file` copy at `/var/lib/opencode/secrets/server.env` (mode 0600).
+The server can execute shell commands and edit files as UID 1000 inside the
+container, so anyone with the password (or code running in the workspace) can
+change the mounted workspace and OpenCode's home directory. Pointing
+`workspaceDir` at a host directory grants that container access to it; do not
+mount paths with data the server should not modify. Provider API keys in
+`/var/lib/opencode/env` are root-owned and read by compose, and backups of
+`/var/lib/opencode` contain sessions, credentials and the server password;
+protect them accordingly. The container shares the host kernel, so it is a
+convenience boundary for trusted code, not the KVM isolation used by
+`mySandbox`.
+
 ## Not a risk, but worth knowing
 
 - `/etc/nixos` is **not** a git checkout. Pulling the GitHub repo into
