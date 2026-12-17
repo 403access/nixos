@@ -262,7 +262,7 @@ enabled except for Gitea, which does not support it yet):
 
 | Service | Pocket ID client callback URL | Live integration |
 | --- | --- | --- |
-| **Gitea** | `https://git.intern.olimo.me/user/oauth2/pocket-id/callback` | Caddy `olimo-me` vhost `git.intern.olimo.me` → `127.0.0.1:3002`; OIDC source `pocket-id` (provider `openidConnect`, discovery `https://id.intern.olimo.me/.well-known/openid-configuration`, scopes `openid email profile groups`, group claim `groups`, admin group `admins`, skip local 2FA); Pocket ID client has `pkce_enabled=0` because Gitea 1.23 does not send `code_challenge`; `[oauth2_client] ENABLE_AUTO_REGISTRATION=true`, `ACCOUNT_LINKING=auto`, `USERNAME=preferred_username`; local `nixos` admin remains break-glass |
+| **Gitea** | `https://git.intern.olimo.me/user/oauth2/pocket-id/callback` | Caddy `olimo-me` vhost `git.intern.olimo.me` → `127.0.0.1:3002`; OIDC source `pocket-id` (provider `openidConnect`, discovery `https://id.intern.olimo.me/.well-known/openid-configuration`, scopes `openid email profile groups`, group claim `groups`, admin group `admins`, skip local 2FA); Pocket ID client has `pkce_enabled=0` because Gitea 1.23 does not send `code_challenge`; `[oauth2_client] ENABLE_AUTO_REGISTRATION=true`, `ACCOUNT_LINKING=auto`, `USERNAME=preferred_username`; Pocket ID external identity is linked via `external_login_user` to the existing local admin account `nixos` (id 1, email `pocket-id.intern@olimo.me`), duplicate auto-created `admin` user removed; local `nixos` password remains break-glass |
 | **Coolify** | `https://coolify.intern.olimo.me/auth/oidc/callback` | Caddy `olimo-me` vhost `coolify.intern.olimo.me` → `127.0.0.1:8001`; Coolify `oauth_settings` provider `oidc`: enabled, `base_url=https://id.intern.olimo.me`, explicit redirect URI, scopes `openid email profile`, PKCE, verified email required, `allow_registration=false`, `auto_join_root_team=false`, label `Pocket ID`; local root admin remains break-glass |
 | **Grafana** | `https://grafana.intern.olimo.me/login/generic_oauth` | Caddy `olimo-me` vhost `grafana.intern.olimo.me` → `127.0.0.1:3000`; `myTankIndex.grafanaOidc` enabled with `issuerUrl=https://id.intern.olimo.me`, `publicUrl=https://grafana.intern.olimo.me/`, `tailscaleServe.enable=false`; client ID/secret files under `/var/lib/projects/tank-index/secrets/pocket_id_client_id` (and `_secret`); `GF_AUTH_GENERIC_OAUTH_USE_PKCE=true`; JWKS validation enabled; role path `contains(groups[*], 'admins') && 'Admin' || 'Viewer'`; local admin remains break-glass |
 | **Coolify-deployed apps** | per app | Native OIDC where supported; previews use forward-auth or a shared callback in Phase 3 |
@@ -270,7 +270,9 @@ enabled except for Gitea, which does not support it yet):
 Verified from the Mac and host after switching to clean `:443`:
 
 - Gitea `GET /user/oauth2/pocket-id` → `307` to `https://id.intern.olimo.me/authorize?...`
-  and Pocket ID accepts the request (`302` to `/interaction?...`)
+  and Pocket ID accepts the request (`302` to `/interaction?...`);
+  `external_login_user` maps the Pocket ID identity to the existing `nixos`
+  admin account (id 1), with no duplicate OIDC user
 - Coolify `GET /auth/oidc/redirect` → `302` to `https://id.intern.olimo.me/authorize?...`
   with PKCE `code_challenge`, accepted by Pocket ID
 - Grafana `GET /login/generic_oauth` → `302` to `https://id.intern.olimo.me/authorize?...`
@@ -435,6 +437,8 @@ Status legend: `[x]` done in repo/live, `[ ]` pending.
       `pkce_enabled=0` (Gitea 1.23 lacks PKCE), Grafana has PKCE enabled,
       Coolify sends PKCE natively; the `admins` group claim drives Gitea admin
       and Grafana Admin roles.
+- [x] Pocket ID external identity linked to existing Gitea admin account
+      `nixos` (duplicate auto-created user removed).
 - [ ] Verify interactive OIDC logins in Coolify and Grafana (admin emails
       already mapped to `pocket-id.intern@olimo.me`; local break-glass
       credentials retained).

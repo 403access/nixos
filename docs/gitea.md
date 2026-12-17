@@ -141,6 +141,15 @@ Gitea's live OIDC setup:
   `invalid_request: This client requires PKCE, but the 'code_challenge'
   parameter is missing.` and Gitea shows a generic authorization error.
 - Coolify and Grafana keep PKCE enabled (see [`sso.md`](sso.md)).
+- **Existing admin account linking:** on the live host the Pocket ID external
+  identity (`external_login_user`, source `pocket-id`) is linked to the
+  existing local admin account `nixos` (id 1, email
+  `pocket-id.intern@olimo.me`), not a separate auto-registered user. The
+  duplicate OIDC-created `admin` account was removed. To link a different
+  existing account later, sign in locally as that account and complete the
+  Pocket ID OAuth flow while authenticated (or use Gitea's account-linking
+  settings); keep `ACCOUNT_LINKING`/auto-registration in mind so it does not
+  silently create a duplicate first.
 
 Pocket ID rejects `http://` callback URLs (except localhost), so Gitea's
 canonical URL must stay HTTPS. The OIDC client secret lives in Gitea's
