@@ -46,7 +46,7 @@ esac
 DOMAIN="${SSO_DOMAIN:-id.intern.olimo.me}"
 ISSUER="${SSO_ISSUER:-https://$DOMAIN}"
 TAILNET_IP="${SSO_TAILNET_IP:-100.86.218.104}"
-GITEA_PUBLIC="${GITEA_PUBLIC:-https://git.intern.olimo.me}"
+GITEA_PUBLIC="${GITEA_PUBLIC:-https://gitea.intern.olimo.me}"
 COOLIFY_PUBLIC="${COOLIFY_PUBLIC:-https://coolify.intern.olimo.me}"
 GRAFANA_PUBLIC="${GRAFANA_PUBLIC:-https://grafana.intern.olimo.me}"
 CURL=(curl -sS --noproxy '*' --max-time 12)

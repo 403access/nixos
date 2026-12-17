@@ -8,7 +8,7 @@ in `configuration.nix`.
 
 | Service | Address |
 | --- | --- |
-| Web UI / API (Tailscale HTTPS, canonical) | <https://git.intern.olimo.me/> (tailnet only) |
+| Web UI / API (Tailscale HTTPS, canonical) | <https://gitea.intern.olimo.me/> (tailnet only) |
 | Web UI / API (loopback) | <http://127.0.0.1:3002/> |
 | Legacy HTTP (Coolify helper / existing clone URLs) | <http://nixos.tail8e6471.ts.net:3002/> (tailnet only) |
 | Git over SSH | `ssh://git@127.0.0.1:2222/<owner>/<repo>.git` |
@@ -16,7 +16,7 @@ in `configuration.nix`.
 On the live host, `olimo-me.nix` terminates TLS with the wildcard
 `*.intern.olimo.me` certificate in Caddy (port `8443` behind Tailscale Serve
 and the hairpin-NAT ingress) and `mkForce`s Gitea's `ROOT_URL` to
-`https://git.intern.olimo.me/`. Gitea's internal listener remains plain HTTP
+`https://gitea.intern.olimo.me/`. Gitea's internal listener remains plain HTTP
 on `0.0.0.0:3002`; Coolify's `coolify` Docker network (`172.22.0.0/16`) uses
 it to clone repositories and existing deployment clone URLs point at it. The
 host firewall still blocks port `3002` from the LAN. Nothing is opened with
@@ -24,9 +24,9 @@ host firewall still blocks port `3002` from the LAN. Nothing is opened with
 
 The repository's `myGitea` module also has optional `publicUrl` and
 `tailscaleServe` options for hosts that do not use `olimo-me.nix`; the live
-host does not enable `tailscaleServe` (it uses Caddy `git.intern.olimo.me`).
+host does not enable `tailscaleServe` (it uses Caddy `gitea.intern.olimo.me`).
 
-From another machine, open <https://git.intern.olimo.me/> on the tailnet or
+From another machine, open <https://gitea.intern.olimo.me/> on the tailnet or
 use an SSH tunnel:
 
 ```bash
@@ -52,7 +52,7 @@ myGitea = {
 };
 
 # Optional standalone module path (not used on the live host):
-# publicUrl = "https://git.intern.olimo.me/";
+# publicUrl = "https://gitea.intern.olimo.me/";
 # tailscaleServe = { enable = true; httpsPort = 9443; };
 ```
 
@@ -111,7 +111,7 @@ switch` is the normal upgrade path.
 ## Remote access
 
 The canonical URL is reachable over Tailscale at
-<https://git.intern.olimo.me/> (via Caddy `olimo-me`); the LAN remains blocked
+<https://gitea.intern.olimo.me/> (via Caddy `olimo-me`); the LAN remains blocked
 by the firewall. Keep `openFirewall = false` and use the SSH tunnel for
 loopback access or git-over-SSH. The legacy HTTP listener on port `3002`
 stays available for Coolify's Docker network and existing deployment clone
@@ -123,7 +123,7 @@ Pocket ID runs at <https://id.intern.olimo.me/> (see [`sso.md`](sso.md)).
 Gitea's live OIDC setup:
 
 - Pocket ID client **Gitea**, callback
-  `https://git.intern.olimo.me/user/oauth2/pocket-id/callback`.
+  `https://gitea.intern.olimo.me/user/oauth2/pocket-id/callback`.
 - Gitea authentication source `pocket-id` (`gitea admin auth add-oauth`,
   provider `openidConnect`) with discovery
   `https://id.intern.olimo.me/.well-known/openid-configuration`, scopes
@@ -182,14 +182,14 @@ into `bravecrumb-innovations-ug` and is deployed there through Coolify.
 Each user and organisation has a public `.profile` repository containing a
 `README.md`; Gitea renders it as an Overview above the built-in repository
 list on the profile page (for example
-<https://git.intern.olimo.me/nixos>). The profile READMEs list all
+<https://gitea.intern.olimo.me/nixos>). The profile READMEs list all
 repositories in category-grouped Markdown tables with links, descriptions,
 languages and visibility.
 
 Gitea rewrites root-relative Markdown links in a `.profile` README under
 `/<owner>/.profile/src/branch/main/...`, so profile README links to
 repositories must use absolute URLs such as
-`https://git.intern.olimo.me/<owner>/<repo>` (existing
+`https://gitea.intern.olimo.me/<owner>/<repo>` (existing
 `http://…:3002` links still resolve while the legacy listener remains).
 Because the `.profile` repository must be public for Gitea to display it,
 private repository names listed in the README are visible on the tailnet. See
