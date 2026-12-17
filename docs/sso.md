@@ -238,7 +238,9 @@ The script checks that:
   `:8443`;
 - host and container discovery over `:443` succeeds with a valid certificate;
 - Gitea, Coolify and Grafana redirect starts use the new issuer with no
-  `:8443`, and Gitea/Coolify/Grafana issuer configs match.
+  `:8443`, and Gitea/Coolify/Grafana issuer configs match;
+- each app's `/authorize` request is accepted by Pocket ID and lands in the
+  `/interaction` flow instead of bouncing back with `error=invalid_request`.
 
 `.github/workflows/sso.yml` runs static checks on the script (shell syntax and
 argument handling) and validates the SVG/documentation references.
@@ -252,22 +254,26 @@ and `tank-index`.
 
 ## Phase 2: Native OIDC applications (live)
 
-Pocket ID clients created (confidential, PKCE enabled, consent skipped, group
-restriction off — signups are disabled in Pocket ID so only the admin user
-exists):
+Pocket ID clients created (confidential, consent skipped, group restriction off —
+signups are disabled in Pocket ID so only the admin user exists; PKCE is
+enabled except for Gitea, which does not support it yet):
 
 | Service | Pocket ID client callback URL | Live integration |
 | --- | --- | --- |
-| **Gitea** | `https://git.intern.olimo.me/user/oauth2/pocket-id/callback` | Caddy `olimo-me` vhost `git.intern.olimo.me` → `127.0.0.1:3002`; OIDC source `pocket-id` (provider `openidConnect`, discovery `https://id.intern.olimo.me/.well-known/openid-configuration`, scopes `openid email profile groups`, group claim `groups`, admin group `admins`, skip local 2FA); `[oauth2_client] ENABLE_AUTO_REGISTRATION=true`, `ACCOUNT_LINKING=auto`, `USERNAME=preferred_username`; local `nixos` admin remains break-glass |
+| **Gitea** | `https://git.intern.olimo.me/user/oauth2/pocket-id/callback` | Caddy `olimo-me` vhost `git.intern.olimo.me` → `127.0.0.1:3002`; OIDC source `pocket-id` (provider `openidConnect`, discovery `https://id.intern.olimo.me/.well-known/openid-configuration`, scopes `openid email profile groups`, group claim `groups`, admin group `admins`, skip local 2FA); Pocket ID client has `pkce_enabled=0` because Gitea 1.23 does not send `code_challenge`; `[oauth2_client] ENABLE_AUTO_REGISTRATION=true`, `ACCOUNT_LINKING=auto`, `USERNAME=preferred_username`; local `nixos` admin remains break-glass |
 | **Coolify** | `https://coolify.intern.olimo.me/auth/oidc/callback` | Caddy `olimo-me` vhost `coolify.intern.olimo.me` → `127.0.0.1:8001`; Coolify `oauth_settings` provider `oidc`: enabled, `base_url=https://id.intern.olimo.me`, explicit redirect URI, scopes `openid email profile`, PKCE, verified email required, `allow_registration=false`, `auto_join_root_team=false`, label `Pocket ID`; local root admin remains break-glass |
-| **Grafana** | `https://grafana.intern.olimo.me/login/generic_oauth` | Caddy `olimo-me` vhost `grafana.intern.olimo.me` → `127.0.0.1:3000`; `myTankIndex.grafanaOidc` enabled with `issuerUrl=https://id.intern.olimo.me`, `publicUrl=https://grafana.intern.olimo.me/`, `tailscaleServe.enable=false`; client ID/secret files under `/var/lib/projects/tank-index/secrets/pocket_id_client_id` (and `_secret`); JWKS validation enabled; role path `contains(groups[*], 'admins') && 'Admin' || 'Viewer'`; local admin remains break-glass |
+| **Grafana** | `https://grafana.intern.olimo.me/login/generic_oauth` | Caddy `olimo-me` vhost `grafana.intern.olimo.me` → `127.0.0.1:3000`; `myTankIndex.grafanaOidc` enabled with `issuerUrl=https://id.intern.olimo.me`, `publicUrl=https://grafana.intern.olimo.me/`, `tailscaleServe.enable=false`; client ID/secret files under `/var/lib/projects/tank-index/secrets/pocket_id_client_id` (and `_secret`); `GF_AUTH_GENERIC_OAUTH_USE_PKCE=true`; JWKS validation enabled; role path `contains(groups[*], 'admins') && 'Admin' || 'Viewer'`; local admin remains break-glass |
 | **Coolify-deployed apps** | per app | Native OIDC where supported; previews use forward-auth or a shared callback in Phase 3 |
 
 Verified from the Mac and host after switching to clean `:443`:
 
 - Gitea `GET /user/oauth2/pocket-id` → `307` to `https://id.intern.olimo.me/authorize?...`
+  and Pocket ID accepts the request (`302` to `/interaction?...`)
 - Coolify `GET /auth/oidc/redirect` → `302` to `https://id.intern.olimo.me/authorize?...`
+  with PKCE `code_challenge`, accepted by Pocket ID
 - Grafana `GET /login/generic_oauth` → `302` to `https://id.intern.olimo.me/authorize?...`
+  with PKCE `code_challenge` (`GF_AUTH_GENERIC_OAUTH_USE_PKCE=true`), accepted by
+  Pocket ID
 - Grafana and Coolify login pages show the **Pocket ID** button.
 - Coolify and Grafana containers fetch Pocket ID discovery over HTTPS on
   `:443` through the hairpin rules.
@@ -298,6 +304,13 @@ Verified from the Mac and host after switching to clean `:443`:
   nixos-control.
 - **Callback URLs** are independent of the issuer origin; moving the issuer
   between `:8443` and `:443` only changes issuer/discovery settings.
+- **PKCE per client:** Pocket ID can require PKCE (`pkce_enabled=1`). Gitea
+  1.23 does not send `code_challenge`, so its Pocket ID client must have
+  `pkce_enabled=0`; otherwise `/authorize` returns
+  `invalid_request: This client requires PKCE, but the 'code_challenge'
+  parameter is missing.` Coolify sends PKCE natively; Grafana needs
+  `GF_AUTH_GENERIC_OAUTH_USE_PKCE=true`. The smoke test follows each app's
+  authorize redirect to catch this class of error.
 - **Preview deployments** (`*.<project>.preview.olimo.me`): registering a
   redirect URI per PR is impractical; protect previews with forward-auth at the
   Traefik layer in Phase 3.
