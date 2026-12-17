@@ -1,12 +1,17 @@
 # Single sign-on (SSO)
 
 Status: **Phases 1 and 2 are deployed live on the host.** Pocket ID runs at
-**https://id.intern.olimo.me:8443/** and serves Gitea, Coolify and Grafana over
-native OIDC. The first human account/passkey still has to be created at
-`/setup`; forward-auth (Phase 3) and own-app OIDC (Phase 4) are tracked at the
-end of this file. See [Ingress topology and 443 vs 8443 scenarios](#ingress-topology-and-443-vs-8443-scenarios)
-for the port decision and its alternatives, with the diagram
-[`sso-ingress-scenarios.svg`](sso-ingress-scenarios.svg).
+**https://id.intern.olimo.me/** (standard HTTPS port 443, clean issuer) and
+serves Gitea, Coolify and Grafana over native OIDC. Host-local and Docker
+players reach the public URL through hairpin NAT rules redirecting
+`100.86.218.104:443` to Caddy on `:8443`. The first human account/passkey still
+has to be created at `https://id.intern.olimo.me/setup`; forward-auth
+(Phase 3) and own-app OIDC (Phase 4) are tracked at the end of this file.
+
+See [Ingress topology and 443 vs 8443 scenarios](#ingress-topology-and-443-vs-8443-scenarios)
+for the traffic paths and [`sso-ingress-scenarios.svg`](sso-ingress-scenarios.svg)
+for the diagram. Live smoke tests are in
+[`scripts/sso-ingress-test.sh`](../scripts/sso-ingress-test.sh).
 
 ## Goal
 
@@ -30,9 +35,9 @@ not replace the firewall or Tailscale ACLs.
 
 | Option | Role | Strengths | Trade-offs |
 | --- | --- | --- | --- |
-| **Pocket ID** (chosen) | OIDC-only identity provider | Passkey login, small single service, SQLite, official `services.pocket-id` NixOS module, OpenID Certified, groups, device-code and client-credentials grants, API keys, wildcard callback URLs | Passkeys only (recovery via extra passkeys and one-time admin tokens); no LDAP/SAML/PAM; non-OIDC apps need a forward-auth proxy |
-| Authelia | OIDC provider + forward-auth in one | One service covers IdP and forward-auth; YAML policies; TOTP/passkeys/LDAP; device-code and client-credentials grants; `services.authelia` | OIDC provider labelled open beta; no admin UI/dynamic client registration; opaque access tokens by default (introspection for APIs) |
-| Kanidm | Identity platform + directory | Rust, low footprint; passkeys, LDAP, RADIUS, SSH keys, PAM; `services.kanidm`; useful if Unix/SSH identities should be centralised | CLI-driven provisioning; app-specific OIDC claim quirks; still needs forward-auth for non-OIDC apps |
+| **Pocket ID** (chosen) | OIDC-only identity provider | Passkey login, small single service, SQLite, OpenID Certified, groups, device-code and client-credentials grants, API keys, wildcard callback URLs | Passkeys only (recovery via extra passkeys and one-time admin tokens); no LDAP/SAML/PAM; non-OIDC apps need a forward-auth proxy |
+| Authelia | OIDC provider + forward-auth in one | One service covers IdP and forward-auth; YAML policies; TOTP/passkeys/LDAP; device-code and client-credentials grants | OIDC provider labelled open beta; no admin UI/dynamic client registration; opaque access tokens by default (introspection for APIs) |
+| Kanidm | Identity platform + directory | Rust, low footprint; passkeys, LDAP, RADIUS, SSH keys, PAM; useful if Unix/SSH identities should be centralised | CLI-driven provisioning; app-specific OIDC claim quirks; still needs forward-auth for non-OIDC apps |
 | Keycloak | Enterprise IdP | OIDC + SAML + LDAP + admin UI + flows | JVM + PostgreSQL footprint and operational weight; overkill for one host unless SAML/enterprise federation is required |
 | Authentik | IdP with proxy outposts | Rich UI and flows, SAML/OIDC/LDAP, forward-auth outposts | Not in nixpkgs (community flake/containers); PostgreSQL + Redis + workers |
 | Zitadel / Dex | Alternative OIDC providers | Zitadel has good UX and a NixOS module; Dex is tiny | Zitadel is heavier with no advantage here; Dex has no passkey/TOTP/admin user management |
@@ -55,44 +60,47 @@ federation becomes necessary, use Keycloak.
 
 The live host runs NixOS 25.05, which has no `services.pocket-id` module. The
 host therefore runs a self-contained systemd module at `/etc/nixos/pocket-id.nix`
-that downloads the pinned upstream Pocket ID **v2.19.1** static `linux/amd64`
-release binary, installs it as `pocket-id`, and runs it as the unprivileged
-`pocket-id` system user with systemd hardening. The repository's
-`pocket-id.nix` is the equivalent `services.pocket-id`-based variant for newer
-nixpkgs.
+that installs the pinned upstream Pocket ID **v2.19.1** static `linux/amd64`
+release binary and runs it as the unprivileged `pocket-id` system user with
+systemd hardening. The repository's `pocket-id.nix` is the equivalent
+`services.pocket-id`-based variant for newer nixpkgs.
 
 ### Endpoints
 
 | Service | Address |
 | --- | --- |
-| Issuer / web UI / admin UI | <https://id.intern.olimo.me:8443/> |
-| First-run setup wizard | <https://id.intern.olimo.me:8443/setup> (alias `/signup/setup`) |
-| OIDC discovery | <https://id.intern.olimo.me:8443/.well-known/openid-configuration> |
+| Issuer / web UI / admin UI | <https://id.intern.olimo.me/> |
+| First-run setup wizard | <https://id.intern.olimo.me/setup> (alias `/signup/setup`) |
+| OIDC discovery | <https://id.intern.olimo.me/.well-known/openid-configuration> |
 | Loopback listener | <http://127.0.0.1:1411/> |
-| Caddy direct listener (host / Docker) | `100.86.218.104:8443` for vhost `id.intern.olimo.me` |
+| Caddy internal TLS listener | `0.0.0.0:8443` (Tailscale Serve and hairpin NAT target) |
 
-`https://id.intern.olimo.me:8443/` is the canonical issuer origin and **must
-always include `:8443`**. The plain `https://id.intern.olimo.me/` also reaches
-the same UI through Tailscale Serve, but its origin does not match `APP_URL`,
-so passkey registration/validation fails there. The root `/` always redirects
-to `/login`; the first-run wizard is only at `/setup`.
+`https://id.intern.olimo.me` is the canonical issuer origin on standard port
+443. The root `/` always redirects to `/login`; the first-run wizard is only at
+`/setup`. The `:8443` URL is now an internal Caddy listener and should not be
+used as an app/issuer origin.
 
 ### Live host integration
 
-- `/etc/nixos/olimo-me.nix` (Caddy on loopback `127.0.0.1:8443`) defines the
-  `id` virtual host (`myOlimoMe.services.id = { upstream = "127.0.0.1:1411";
-  direct = true; }`), using the wildcard Let's Encrypt certificate for
-  `*.intern.olimo.me` (Cloudflare DNS-01). `direct = true` adds a listener on
-  the tailnet address `100.86.218.104:8443` so host processes and Docker
-  containers can reach the same HTTPS vhost without going through Tailscale
-  Serve.
+- `/etc/nixos/olimo-me.nix` runs Caddy with all `*.intern.olimo.me` vhosts
+  (including `id`, `git`, `coolify`, `grafana`) listening on `0.0.0.0:8443`
+  using the wildcard Let's Encrypt certificate (Cloudflare DNS-01). The
+  `id` vhost proxies to `127.0.0.1:1411`.
 - Tailscale Serve forwards raw TCP 443 to Caddy `127.0.0.1:8443` for tailnet
   browsers.
-- `pocket-id.nix` allows Docker bridge subnets through the host firewall to
-  TCP `8443`:
-  `iptables -w -A nixos-fw -s 172.16.0.0/12 -p tcp --dport 8443 -j nixos-fw-accept`.
+- `pocket-id.nix` installs host-local hairpin NAT rules in the `nat` table:
+  - `SSO_OUTPUT` (jumped from `OUTPUT`) redirects host-local traffic for
+    `100.86.218.104:443` to Caddy `:8443` — this covers Gitea discovery/token
+    calls;
+  - `SSO_PREROUTING` (jumped from `PREROUTING`) redirects traffic from Docker
+    bridge subnets (`172.16.0.0/12`) for `100.86.218.104:443` to Caddy `:8443`
+    — this covers Coolify and Grafana containers.
+  - `nixos-fw` allows `172.16.0.0/12` to TCP `8443` (the redirect target).
+  The rules are created idempotently from `networking.firewall.extraCommands`
+  with dedicated chains and `-C ... || -I` jumps, so firewall reloads and
+  rebuilds do not duplicate them.
 - Units: `pocket-id.service` and `pocket-id-secrets.service` (both enabled).
-- Pocket ID environment: `APP_URL=https://id.intern.olimo.me:8443`,
+- Pocket ID environment: `APP_URL=https://id.intern.olimo.me`,
   `HOST=127.0.0.1`, `PORT=1411`, `ENCRYPTION_KEY_FILE=...`,
   `TRUST_PROXY=true`, `ANALYTICS_DISABLED=true`,
   `VERSION_CHECK_DISABLED=true`, `ALLOW_USER_SIGNUPS=disabled`,
@@ -119,7 +127,7 @@ If the only admin loses every passkey, run the CLI as the service user:
 
 ```bash
 sudo -u pocket-id sh -c 'cd /var/lib/pocket-id && \
-  APP_URL=https://id.intern.olimo.me:8443 \
+  APP_URL=https://id.intern.olimo.me \
   ENCRYPTION_KEY_FILE=/var/lib/pocket-id/secrets/encryption_key \
   pocket-id one-time-access-token <username>'
 ```
@@ -134,20 +142,20 @@ sudo systemctl status pocket-id pocket-id-secrets caddy
 sudo journalctl -u pocket-id -n 100 --no-pager
 sudo tailscale serve status
 curl -fsS http://127.0.0.1:1411/.well-known/openid-configuration | jq .issuer
-sudo docker exec tank-index-grafana-1 \
-  wget -qO- https://id.intern.olimo.me:8443/.well-known/openid-configuration | head -c 120
+curl -fsS https://id.intern.olimo.me/.well-known/openid-configuration | jq .issuer
+sudo /etc/nixos/scripts/sso-ingress-test.sh host
 ```
 
 ### First-run setup
 
-Open **https://id.intern.olimo.me:8443/setup** (not the root URL, and with
-`:8443`), create the first admin account and passkey, immediately add a second
-passkey, then add your user to the `admins` group. That group drives Gitea's
-`admin-group` mapping and Grafana's `admins` → Admin role mapping.
+Open **https://id.intern.olimo.me/setup**, create the first admin account and
+passkey, immediately add a second passkey, then add your user to the `admins`
+group. That group drives Gitea's `admin-group` mapping and Grafana's
+`admins` → Admin role mapping.
 
 ## Ingress topology and 443 vs 8443 scenarios
 
-![SSO ingress scenarios: current :8443, naive :443, proposed hairpin NAT :443, Traefik-routed :443](sso-ingress-scenarios.svg)
+![SSO ingress scenarios: implemented clean :443 via hairpin NAT, naive :443 without NAT, previous :8443 workaround, Traefik-routed :443](sso-ingress-scenarios.svg)
 
 ### Who owns which listener
 
@@ -155,78 +163,45 @@ passkey, then add your user to the `admins` group. That group drives Gitea's
 | --- | --- | --- |
 | `0.0.0.0:443`, `0.0.0.0:80` | Coolify proxy (Traefik via `docker-proxy`) | Public `*.olimo.me` apps, previews, Cloudflare Tunnel origin |
 | Tailscale interface `:443` | `tailscale serve --tcp=443` | Tailnet ingress forwarded to Caddy loopback `127.0.0.1:8443` |
-| `127.0.0.1:8443` | Caddy (`olimo-me`) | TLS termination for all `*.intern.olimo.me` vhosts |
-| `100.86.218.104:8443` | Caddy (`id` vhost with `direct = true`) | Direct host/Docker access to `id.intern.olimo.me` |
+| `0.0.0.0:8443` | Caddy (`olimo-me`) | TLS termination for all `*.intern.olimo.me` vhosts; hairpin NAT target |
 | `127.0.0.1:1411` | Pocket ID | Loopback OIDC backend |
-| Docker subnets `172.16.0.0/12` → TCP `8443` | `nixos-fw` rule | Containers reaching the direct Caddy listener |
+| NAT `OUTPUT` + `PREROUTING` (Docker `172.16.0.0/12`) | `iptables` chains `SSO_OUTPUT`, `SSO_PREROUTING` | Redirect local/Docker traffic for `100.86.218.104:443` to Caddy `:8443` |
+| Docker subnets `172.16.0.0/12` → TCP `8443` | `nixos-fw` rule | Allow containers to reach the Caddy redirect target |
 
-### Scenario A — current: direct `:8443` (working)
+### Scenario A — implemented: clean `:443` via hairpin NAT (working)
 
-- **Tailnet browser**: `https://id.intern.olimo.me:8443` → DNS `100.86.218.104`
-  → Tailscale Serve TCP 443 → Caddy `127.0.0.1:8443` → Pocket ID `:1411`.
-- **Host Gitea / Docker (Coolify, Grafana)**: same URL → Caddy direct listener
-  `100.86.218.104:8443` (allowed from Docker subnets by the `nixos-fw` rule) →
-  Pocket ID `:1411`.
-- One origin (`https://id.intern.olimo.me:8443`) and one valid wildcard
-  certificate work for every client; `APP_URL` and all issuer configs match.
-- Passkeys use RP ID `id.intern.olimo.me` (ports do not affect RP ID, but the
-  browser origin in WebAuthn does).
+- **Tailnet browser**: `https://id.intern.olimo.me` → DNS `100.86.218.104` →
+  Tailscale Serve TCP 443 → Caddy `127.0.0.1:8443` → Pocket ID `:1411`.
+- **Host Gitea**: resolves `id.intern.olimo.me` to `100.86.218.104:443` →
+  `SSO_OUTPUT` REDIRECT → Caddy `:8443` → Pocket ID.
+- **Docker Coolify/Grafana**: same URL → bridge → `SSO_PREROUTING` REDIRECT →
+  Caddy `:8443` → Pocket ID.
+- One standard origin (`https://id.intern.olimo.me`), valid wildcard cert and
+  issuer everywhere. No non-standard port appears in bookmarks, passkeys,
+  issuer configs or redirects.
 
-### Scenario B — naive `:443` (broken)
+### Scenario B — naive `:443` without NAT (broken; why NAT exists)
 
-Pointing `APP_URL` at `https://id.intern.olimo.me` without changing routing
-fails for host/Docker clients:
+Without the hairpin rules, Tailnet browsers still work through Tailscale Serve
+→ Caddy, but host Gitea and Docker containers connect to the local tailnet
+address `100.86.218.104:443`, which is owned by Coolify's Traefik
+(`0.0.0.0:443`) and returns its default self-signed certificate
+(`*.traefik.default`). Observed error during Gitea OIDC discovery:
 
-- Tailnet browsers still work through Tailscale Serve → Caddy.
-- Host Gitea and Docker containers resolve `id.intern.olimo.me` to the local
-  tailnet address and connect to `100.86.218.104:443`, which belongs to
-  Coolify's Traefik, not Caddy/Tailscale Serve. Traefik answers with its
-  default self-signed certificate (`*.traefik.default`).
-- Observed failure from Gitea OIDC auto-discovery over `:443`:
-  `x509: certificate is valid for *.<deployment>.traefik.default, not id.intern.olimo.me`.
-  Server-side discovery, token, userinfo and JWKS calls fail, even though a
-  browser can still open the UI.
+```text
+x509: certificate is valid for *.<deployment>.traefik.default, not id.intern.olimo.me
+```
 
-### Scenario C — proposed clean `:443` via hairpin NAT (not implemented)
+Server-side discovery, token, userinfo and JWKS calls fail while a browser can
+still open the login UI.
 
-Keep Caddy on `8443` and redirect local traffic that targets the public URL on
-443 into Caddy:
+### Scenario C — previous `:8443` workaround (replaced)
 
-1. NixOS-managed NAT rules:
-   - host `OUTPUT`: destination `100.86.218.104` TCP 443 → local Caddy `8443`
-     (for host Gitea);
-   - Docker `PREROUTING` for `172.16.0.0/12`: destination
-     `100.86.218.104:443` → Caddy redirect target (for Coolify/Grafana
-     containers). The redirect target must be an address Caddy listens on
-     (e.g. the Docker bridge gateway, or `0.0.0.0:8443` with LAN still blocked
-     by `nixos-fw`).
-2. Set `myPocketId.publicUrl = "https://id.intern.olimo.me"` (no port) and
-   reload Pocket ID.
-3. Update issuer/discovery settings; client IDs, secrets and callback URLs do
-   **not** change:
-   - Gitea: `pocket-id` auth source `OpenIDConnectAutoDiscoveryURL` →
-     `https://id.intern.olimo.me/.well-known/openid-configuration`;
-   - Coolify: `oauth_settings.base_url` for provider `oidc`;
-   - Grafana: `myTankIndex.grafanaOidc.issuerUrl` (rebuild `tank-index`).
-4. Verify discovery from the Mac, the host, and inside the Coolify and Grafana
-   containers before declaring success.
-
-Issues/risks to accept:
-
-- More moving parts: NAT rules must be declarative, ordered after
-  Docker/firewall setup and tested across reboots and firewall reloads.
-- Caddy listener must accept the redirected destination address for containers
-  (e.g. bridge gateway vs loopback).
-- Failure mode is confusing: browsers can open the login page via Tailscale
-  Serve while server-side token/discovery calls fail TLS or time out.
-- Source IPs seen by Pocket ID become loopback/bridge-gateway addresses, which
-  reduces rate-limit/audit-log granularity.
-- Do this **before** registering the first passkey. Passkey RP ID is unchanged,
-  but changing the origin later invalidates existing sessions and requires
-  careful retesting of all clients.
-
-Rollback: restore `publicUrl` to `https://id.intern.olimo.me:8443`, remove the
-NAT rules, and point the three issuer settings back to `:8443`.
+Before the hairpin rules, Pocket ID used the issuer
+`https://id.intern.olimo.me:8443` and Caddy exposed a direct listener on
+`100.86.218.104:8443`. That worked but required `:8443` everywhere, was
+non-standard for bookmarks/passkeys, and split the origin between port 443
+(UIs) and 8443 (issuer). Replaced by Scenario A.
 
 ### Scenario D — Traefik-routed `:443` (not recommended)
 
@@ -237,6 +212,44 @@ TLS certificate is ACME/Caddy-managed, not Traefik-managed; and the IdP would
 become dependent on Coolify's proxy container. Only revisit if the public
 ingress design changes wholesale.
 
+### Tests and verification
+
+`scripts/sso-ingress-test.sh` is a read-only integration test for this design.
+Run both modes after any ingress/auth change:
+
+```bash
+# On the host (root): units, NAT chains/jumps, firewall, Caddy bind, loopback
+# and host-hairpin discovery, loopback OIDC redirects, Gitea/Coolify/Grafana
+# config, and container discovery over :443.
+sudo /etc/nixos/scripts/sso-ingress-test.sh host
+
+# From a tailnet peer (no root): DNS to tailnet IP, discovery via Tailscale
+# Serve :443, and public OIDC login redirects from Gitea/Coolify/Grafana.
+./scripts/sso-ingress-test.sh peer
+```
+
+The script checks that:
+- the discovery `issuer` is `https://id.intern.olimo.me` and every endpoint
+  (`authorization_endpoint`, `token_endpoint`, `userinfo_endpoint`,
+  `jwks_uri`) is under that issuer;
+- `SSO_OUTPUT`/`SSO_PREROUTING` contain the expected REDIRECT rules for
+  `100.86.218.104:443` → `:8443` and are jumped from `OUTPUT`/`PREROUTING`;
+- `nixos-fw` allows Docker subnets to `8443` and Caddy listens on wildcard
+  `:8443`;
+- host and container discovery over `:443` succeeds with a valid certificate;
+- Gitea, Coolify and Grafana redirect starts use the new issuer with no
+  `:8443`, and Gitea/Coolify/Grafana issuer configs match.
+
+`.github/workflows/sso.yml` runs static checks on the script (shell syntax and
+argument handling) and validates the SVG/documentation references.
+
+Rollback to the old `:8443` origin: set `myPocketId.publicUrl` and
+`myTankIndex.grafanaOidc.issuerUrl` back to `https://id.intern.olimo.me:8443`,
+remove the NAT chains/jumps, restore `olimo-me` Caddy listener if changed,
+set Gitea's `login_source.cfg.OpenIDConnectAutoDiscoveryURL` and Coolify's
+`oauth_settings.base_url` back to `:8443`, and restart `pocket-id`, `gitea`,
+and `tank-index`.
+
 ## Phase 2: Native OIDC applications (live)
 
 Pocket ID clients created (confidential, PKCE enabled, consent skipped, group
@@ -245,24 +258,26 @@ exists):
 
 | Service | Pocket ID client callback URL | Live integration |
 | --- | --- | --- |
-| **Gitea** | `https://git.intern.olimo.me/user/oauth2/pocket-id/callback` | Caddy `olimo-me` vhost `git.intern.olimo.me` → `127.0.0.1:3002`; OIDC source `pocket-id` added via `gitea admin auth add-oauth` (provider `openidConnect`, discovery `https://id.intern.olimo.me:8443/.well-known/openid-configuration`, scopes `openid email profile groups`, group claim `groups`, admin group `admins`, skip local 2FA); `[oauth2_client] ENABLE_AUTO_REGISTRATION=true`, `ACCOUNT_LINKING=auto`, `USERNAME=preferred_username`; local `nixos` admin remains break-glass |
-| **Coolify** | `https://coolify.intern.olimo.me/auth/oidc/callback` | Caddy `olimo-me` vhost `coolify.intern.olimo.me` → `127.0.0.1:8001`; Coolify `oauth_settings` provider `oidc`: enabled, `base_url=https://id.intern.olimo.me:8443`, explicit redirect URI, scopes `openid email profile`, PKCE, verified email required, `allow_registration=false`, `auto_join_root_team=false`, label `Pocket ID`; local root admin remains break-glass |
-| **Grafana** | `https://grafana.intern.olimo.me/login/generic_oauth` | Caddy `olimo-me` vhost `grafana.intern.olimo.me` → `127.0.0.1:3000`; `myTankIndex.grafanaOidc` enabled with `issuerUrl=https://id.intern.olimo.me:8443`, `publicUrl=https://grafana.intern.olimo.me/`, `tailscaleServe.enable=false`; client ID/secret files under `/var/lib/projects/tank-index/secrets/pocket_id_client_id` (and `_secret`), mounted by the compose start script as environment variables; JWKS validation enabled; role path `contains(groups[*], 'admins') && 'Admin' || 'Viewer'`; local admin remains break-glass |
+| **Gitea** | `https://git.intern.olimo.me/user/oauth2/pocket-id/callback` | Caddy `olimo-me` vhost `git.intern.olimo.me` → `127.0.0.1:3002`; OIDC source `pocket-id` (provider `openidConnect`, discovery `https://id.intern.olimo.me/.well-known/openid-configuration`, scopes `openid email profile groups`, group claim `groups`, admin group `admins`, skip local 2FA); `[oauth2_client] ENABLE_AUTO_REGISTRATION=true`, `ACCOUNT_LINKING=auto`, `USERNAME=preferred_username`; local `nixos` admin remains break-glass |
+| **Coolify** | `https://coolify.intern.olimo.me/auth/oidc/callback` | Caddy `olimo-me` vhost `coolify.intern.olimo.me` → `127.0.0.1:8001`; Coolify `oauth_settings` provider `oidc`: enabled, `base_url=https://id.intern.olimo.me`, explicit redirect URI, scopes `openid email profile`, PKCE, verified email required, `allow_registration=false`, `auto_join_root_team=false`, label `Pocket ID`; local root admin remains break-glass |
+| **Grafana** | `https://grafana.intern.olimo.me/login/generic_oauth` | Caddy `olimo-me` vhost `grafana.intern.olimo.me` → `127.0.0.1:3000`; `myTankIndex.grafanaOidc` enabled with `issuerUrl=https://id.intern.olimo.me`, `publicUrl=https://grafana.intern.olimo.me/`, `tailscaleServe.enable=false`; client ID/secret files under `/var/lib/projects/tank-index/secrets/pocket_id_client_id` (and `_secret`); JWKS validation enabled; role path `contains(groups[*], 'admins') && 'Admin' || 'Viewer'`; local admin remains break-glass |
 | **Coolify-deployed apps** | per app | Native OIDC where supported; previews use forward-auth or a shared callback in Phase 3 |
 
-Verified from the Mac after deployment:
+Verified from the Mac and host after switching to clean `:443`:
 
-- Gitea `GET /user/oauth2/pocket-id` → `307` to Pocket ID `:8443/authorize`
-- Coolify `GET /auth/oidc/redirect` → `302` to Pocket ID `:8443/authorize`
-- Grafana `GET /login/generic_oauth` → `302` to Pocket ID `:8443/authorize`
+- Gitea `GET /user/oauth2/pocket-id` → `307` to `https://id.intern.olimo.me/authorize?...`
+- Coolify `GET /auth/oidc/redirect` → `302` to `https://id.intern.olimo.me/authorize?...`
+- Grafana `GET /login/generic_oauth` → `302` to `https://id.intern.olimo.me/authorize?...`
 - Grafana and Coolify login pages show the **Pocket ID** button.
-- Coolify and Grafana containers resolve and fetch Pocket ID discovery over
-  HTTPS on `:8443`.
+- Coolify and Grafana containers fetch Pocket ID discovery over HTTPS on
+  `:443` through the hairpin rules.
+- `sudo /etc/nixos/scripts/sso-ingress-test.sh host` and
+  `./scripts/sso-ingress-test.sh peer` both pass all checks.
 
 ### First user onboarding
 
-1. In Pocket ID open **https://id.intern.olimo.me:8443/setup**, create the
-   admin account and first passkey; add a second passkey immediately.
+1. In Pocket ID open **https://id.intern.olimo.me/setup**, create the admin
+   account and first passkey; add a second passkey immediately.
 2. Add your Pocket ID user to the **admins** group
    (Administration → Groups → `admins`). This grants Gitea admin and Grafana
    Admin through group claims.
@@ -278,10 +293,11 @@ Verified from the Mac after deployment:
 ### Operational notes
 
 - **Break-glass**: keep local admin passwords for Gitea (`/var/lib/gitea/secrets/admin_password`),
-  Coolify (`/data/coolify/root-password`), Grafana (`/var/lib/projects/tank-index/secrets/grafana_admin_password`)
-  and nixos-control.
-- **Callback URLs** stay valid if the issuer moves between `:8443` and `:443`;
-  only issuer/discovery settings change (see Scenario C).
+  Coolify (`/data/coolify/root-password`), Grafana
+  (`/var/lib/projects/tank-index/secrets/grafana_admin_password`) and
+  nixos-control.
+- **Callback URLs** are independent of the issuer origin; moving the issuer
+  between `:8443` and `:443` only changes issuer/discovery settings.
 - **Preview deployments** (`*.<project>.preview.olimo.me`): registering a
   redirect URI per PR is impractical; protect previews with forward-auth at the
   Traefik layer in Phase 3.
@@ -370,15 +386,18 @@ Status legend: `[x]` done in repo/live, `[ ]` pending.
 
 - [x] Pocket ID service module, generated encryption key, hardened systemd
       unit, loopback listener.
-- [x] Caddy `olimo-me` ingress at `https://id.intern.olimo.me:8443` via
-      Tailscale Serve and direct tailnet-IP listener; Docker firewall rule.
-- [x] Live deployment verified: `pocket-id` and `pocket-id-secrets` active and
-      enabled; discovery served over HTTPS from Mac, host and containers.
-- [x] Docs and ingress scenario diagram (`docs/sso.md`,
-      `docs/sso-ingress-scenarios.svg`).
-- [ ] Complete first-run setup at
-      `https://id.intern.olimo.me:8443/setup`, register two passkeys and join
-      the `admins` group.
+- [x] Clean HTTPS issuer at `https://id.intern.olimo.me` on standard port 443:
+      Caddy wildcard cert, Tailscale Serve for tailnets, and host/Docker
+      hairpin NAT to Caddy `:8443`.
+- [x] Live deployment verified via `scripts/sso-ingress-test.sh host` and
+      `scripts/sso-ingress-test.sh peer` (discovery, NAT rules, firewall,
+      Caddy bind, Gitea/Coolify/Grafana configs and redirects, container
+      hairpin discovery).
+- [x] Docs, ingress scenario diagram and CI static checks
+      (`docs/sso.md`, `docs/sso-ingress-scenarios.svg`,
+      `.github/workflows/sso.yml`).
+- [ ] Complete first-run setup at `https://id.intern.olimo.me/setup`, register
+      two passkeys and join the `admins` group.
 - [ ] Test backup/restore of `/var/lib/pocket-id` including `encryption_key`.
 
 ### Phase 2 — native OIDC
@@ -386,14 +405,17 @@ Status legend: `[x]` done in repo/live, `[ ]` pending.
 - [x] Gitea served over HTTPS at `https://git.intern.olimo.me/` via Caddy
       `olimo-me` (legacy HTTP `:3002` retained for Coolify helper clones).
 - [x] Pocket ID clients created for Gitea, Coolify and Grafana.
-- [x] Gitea OIDC auth source `pocket-id` configured with auto-registration and
-      `admins` group mapping; local admin break-glass retained.
-- [x] Coolify generic OIDC enabled against Pocket ID with PKCE and verified
-      emails; local root break-glass retained.
+- [x] Gitea OIDC auth source `pocket-id` configured with discovery at
+      `https://id.intern.olimo.me/.well-known/openid-configuration`,
+      auto-registration and `admins` group mapping; local admin break-glass
+      retained.
+- [x] Coolify generic OIDC enabled against `https://id.intern.olimo.me` with
+      PKCE and verified emails; local root break-glass retained.
 - [x] Grafana published at `https://grafana.intern.olimo.me/` and configured
-      with Pocket ID OIDC, JWKS validation and group role mapping; local admin
-      break-glass retained.
-- [x] All three authorization redirects start successfully from the Mac.
+      with Pocket ID OIDC (`issuerUrl=https://id.intern.olimo.me`), JWKS
+      validation and group role mapping; local admin break-glass retained.
+- [x] All three authorization redirects start at `https://id.intern.olimo.me/authorize`
+      with no `:8443`.
 - [ ] Complete Pocket ID first-run and verify an actual login in each app,
       including group-derived admin roles and local break-glass fallback.
 

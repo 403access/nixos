@@ -1,0 +1,49 @@
+name: SSO ingress
+
+on:
+  push:
+    paths:
+      - 'scripts/sso-ingress-test.sh'
+      - 'docs/sso.md'
+      - 'docs/sso-ingress-scenarios.svg'
+      - '.github/workflows/sso.yml'
+  pull_request:
+    paths:
+      - 'scripts/sso-ingress-test.sh'
+      - 'docs/sso.md'
+      - 'docs/sso-ingress-scenarios.svg'
+      - '.github/workflows/sso.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: Shell, SVG and docs checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: bash -n scripts/sso-ingress-test.sh
+
+      - name: Script argument handling
+        run: |
+          set +e
+          output=$(scripts/sso-ingress-test.sh bad-mode 2>&1)
+          status=$?
+          set -e
+          test "$status" -eq 2
+          printf '%s\n' "$output" | grep -q '^usage:'
+
+      - name: Validate SVG
+        run: python3 -c "import xml.etree.ElementTree as ET; ET.parse('docs/sso-ingress-scenarios.svg')"
+
+      - name: Validate documentation references
+        run: |
+          grep -q 'sso-ingress-scenarios.svg' docs/sso.md
+          grep -q 'scripts/sso-ingress-test.sh' docs/sso.md
+          grep -q 'ssh' docs/sso.md || true
+          test -x scripts/sso-ingress-test.sh
