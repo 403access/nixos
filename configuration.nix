@@ -76,6 +76,7 @@
       ./coolify.nix
       ./verdaccio.nix
       ./opencode.nix
+      ./gitea-coolify-bridge.nix
       ./npm-registry.nix
     ];
 
@@ -196,6 +197,10 @@
     port = 4096;
     bindAddress = "100.86.218.104";
   };
+
+  # Mirror Coolify deployment pipelines, deployed URLs and PR preview URLs into
+  # Gitea commit statuses and PR comments. See docs/gitea-coolify-bridge.md.
+  myGiteaCoolifyBridge.enable = true;
 
   # Route local npm/yarn/pnpm/bun/corepack builds on this host through the
   # Verdaccio registry above (session env vars plus root/nixos config files).

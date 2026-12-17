@@ -644,6 +644,8 @@ docs/verdaccio.md          Verdaccio: npm registry, build clients/cache, admin l
 services/templates/opencode/  OpenCode server hardened compose file
 opencode.nix               NixOS module: OpenCode server (HTTP tailnet), state /var/lib/opencode
 docs/opencode.md           OpenCode server: auth, workspace, provider keys, state, backup, upgrades
+gitea-coolify-bridge.nix  NixOS module: sync Coolify deployments, URLs and PR previews into Gitea
+docs/gitea-coolify-bridge.md  Gitea/Coolify statuses, preview routing and bridge operations
 services/templates/coolify/  Coolify compose templates and upstream upgrade scripts
 coolify.nix                NixOS module: Coolify on 127.0.0.1:8001, bootstrapped in /data/coolify
 scripts/coolify-start.sh   Coolify state/env bootstrap and compose startup
