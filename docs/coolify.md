@@ -69,6 +69,18 @@ The password is also present in `/data/coolify/source/.env` as
 `ROOT_USER_PASSWORD`. Change it in the Coolify UI after logging in.
 Registration is disabled once the root user exists.
 
+### Single sign-on (Pocket ID)
+
+On the live host Coolify's root user email is mapped to
+`pocket-id.intern@olimo.me` so Pocket ID OIDC login links to the existing root
+account; the local root password remains break-glass. Live OIDC configuration
+in `oauth_settings` (provider `oidc`): enabled,
+`base_url=https://id.intern.olimo.me`, callback
+`https://coolify.intern.olimo.me/auth/oidc/callback`, scopes
+`openid email profile`, PKCE, verified email required,
+`allow_registration=false`, `auto_join_root_team=false`. See
+[`sso.md`](sso.md) for client registration, tests and troubleshooting.
+
 ## How it runs
 
 `coolify.service` is a oneshot systemd unit that runs

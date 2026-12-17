@@ -4,9 +4,11 @@ Status: **Phases 1 and 2 are deployed live on the host.** Pocket ID runs at
 **https://id.intern.olimo.me/** (standard HTTPS port 443, clean issuer) and
 serves Gitea, Coolify and Grafana over native OIDC. Host-local and Docker
 players reach the public URL through hairpin NAT rules redirecting
-`100.86.218.104:443` to Caddy on `:8443`. The first human account/passkey still
-has to be created at `https://id.intern.olimo.me/setup`; forward-auth
-(Phase 3) and own-app OIDC (Phase 4) are tracked at the end of this file.
+`100.86.218.104:443` to Caddy on `:8443`. The first admin account
+(`admin`, `pocket-id.intern@olimo.me`) and passkeys are registered and in the
+`admins` group; Gitea OIDC login is verified, and Coolify/Grafana admin
+accounts are mapped to the same email. Forward-auth (Phase 3) and own-app OIDC
+(Phase 4) are tracked at the end of this file.
 
 See [Ingress topology and 443 vs 8443 scenarios](#ingress-topology-and-443-vs-8443-scenarios)
 for the traffic paths and [`sso-ingress-scenarios.svg`](sso-ingress-scenarios.svg)
@@ -280,7 +282,7 @@ Verified from the Mac and host after switching to clean `:443`:
 - `sudo /etc/nixos/scripts/sso-ingress-test.sh host` and
   `./scripts/sso-ingress-test.sh peer` both pass all checks.
 
-### First user onboarding
+### First user onboarding (completed for the current admin)
 
 1. In Pocket ID open **https://id.intern.olimo.me/setup**, create the admin
    account and first passkey; add a second passkey immediately.
@@ -409,8 +411,8 @@ Status legend: `[x]` done in repo/live, `[ ]` pending.
 - [x] Docs, ingress scenario diagram and CI static checks
       (`docs/sso.md`, `docs/sso-ingress-scenarios.svg`,
       `.github/workflows/sso.yml`).
-- [ ] Complete first-run setup at `https://id.intern.olimo.me/setup`, register
-      two passkeys and join the `admins` group.
+- [x] Complete first-run setup at `https://id.intern.olimo.me/setup`, register
+      passkeys and join the `admins` group.
 - [ ] Test backup/restore of `/var/lib/pocket-id` including `encryption_key`.
 
 ### Phase 2 — native OIDC
@@ -428,9 +430,15 @@ Status legend: `[x]` done in repo/live, `[ ]` pending.
       with Pocket ID OIDC (`issuerUrl=https://id.intern.olimo.me`), JWKS
       validation and group role mapping; local admin break-glass retained.
 - [x] All three authorization redirects start at `https://id.intern.olimo.me/authorize`
-      with no `:8443`.
-- [ ] Complete Pocket ID first-run and verify an actual login in each app,
-      including group-derived admin roles and local break-glass fallback.
+      with no `:8443` and are accepted by Pocket ID into the interaction flow.
+- [x] Gitea OIDC login verified end to end; Gitea Pocket ID client has
+      `pkce_enabled=0` (Gitea 1.23 lacks PKCE), Grafana has PKCE enabled,
+      Coolify sends PKCE natively; the `admins` group claim drives Gitea admin
+      and Grafana Admin roles.
+- [ ] Verify interactive OIDC logins in Coolify and Grafana (admin emails
+      already mapped to `pocket-id.intern@olimo.me`; local break-glass
+      credentials retained).
+- [ ] Verify local break-glass fallback credentials still work where needed.
 
 ### Phase 3 — forward-auth
 

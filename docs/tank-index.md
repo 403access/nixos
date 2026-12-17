@@ -392,6 +392,19 @@ user: admin
 password: sudo cat /var/lib/projects/tank-index/secrets/grafana_admin_password
 ```
 
+### Single sign-on (Pocket ID)
+
+On the live host Grafana is published at <https://grafana.intern.olimo.me/>
+through the `olimo-me` Caddy ingress and configured with Pocket ID OIDC
+(`myTankIndex.grafanaOidc`, issuer `https://id.intern.olimo.me`, callback
+`https://grafana.intern.olimo.me/login/generic_oauth`, PKCE enabled,
+`GF_AUTH_GENERIC_OAUTH_USE_PKCE=true`, JWKS validation, Pocket ID group
+`admins` → Grafana Admin and other allowed groups → Viewer). Client ID/secret
+files live under `/var/lib/projects/tank-index/secrets/` (`pocket_id_client_id`
+and `pocket_id_client_secret`); the local admin password remains break-glass.
+The existing admin user email/login is mapped to
+`pocket-id.intern@olimo.me` for OIDC matching. See [`sso.md`](sso.md).
+
 MCP also listens on loopback only:
 
 ```text
