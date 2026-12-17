@@ -104,3 +104,33 @@ deployment should be skipped by Coolify.
 | Webhook deliveries fail | Gitea repo Settings → Webhooks → Recent Deliveries; response should be `200`/`202` with a queued deployment. A push to a non-main branch is ignored by Coolify. |
 | 403 from Gitea API | Token needs `write:repository` (commit statuses) and `write:issue` (PR comments). |
 | Preview URL does not open | Check DNS wildcard `*.<project>.preview.olimo.me`, Caddy certificate for `*.<project>.preview.olimo.me` in `/var/lib/acme/preview-<project>/`, and Coolify preview deployment labels (`Host(<pr>.<project>.preview.olimo.me)`). |
+
+## Branch protection and PR-only changes
+
+The `main` branch is protected on `infrastructure/domains`,
+`infrastructure/nixos`, and the Coolify-connected repositories
+(`nixos/ui-storybook`, `bravecrumb-innovations-ug/demo-compose`,
+`bravecrumb-innovations-ug/modular-ai-platform`,
+`bravecrumb-innovations-ug/managr`). The rule for `main` is:
+
+- `enable_push = false`, `enable_push_whitelist = false` (no direct push,
+  including admins)
+- `enable_force_push = false`
+- `block_admin_merge_override = true`
+- `required_approvals = 0`
+- `enable_status_check = false`
+
+Direct pushes are rejected with `Not allowed to push to protected branch main`;
+changes must be pushed to a feature branch and merged through a Gitea pull
+request. On Coolify-connected repos, opening/updating a PR creates the preview
+deployment and bridge statuses/comments described above; merging the PR updates
+`main` and triggers the production deployment. The same branch protection can be
+applied to a new repository with the Gitea API:
+
+```bash
+curl -u nixos:<admin-token-or-password> -H 'Content-Type: application/json' \
+  -X POST http://127.0.0.1:3002/api/v1/repos/<owner>/<repo>/branch_protections \
+  -d '{"rule_name":"main","enable_push":false,"enable_push_whitelist":false,
+       "enable_force_push":false,"block_admin_merge_override":true,
+       "required_approvals":0,"enable_status_check":false}'
+```
