@@ -14,6 +14,10 @@ use nixos_control::files::{
 };
 use nixos_control::history::StatusHistory;
 use nixos_control::jobs::{Job, JobLauncher};
+use nixos_control::mail::{
+    MailAnalysis, MailHourBucket, MailInsight, MailQueueItem, MailQueueRecipient, MailRelayProbe,
+    MailRelaySnapshot, MailRelaySummary,
+};
 use nixos_control::models::{
     CpuInfo, DatasetInfo, FilesystemInfo, Generation, GenerationDiff, GenerationDiffEntry,
     HistoryEntry, LogEntry, LoginSession, LogsResponse, NetworkInterface, NetworkRoute,
@@ -272,6 +276,74 @@ impl RdpReset for FakeRdp {
 }
 
 #[derive(Clone)]
+struct MockMailRelay {
+    snapshot: MailRelaySnapshot,
+}
+
+impl MockMailRelay {
+    fn sample() -> Self {
+        Self {
+            snapshot: MailRelaySnapshot {
+                available: true,
+                generated_at: "2026-01-01T00:00:00Z".to_string(),
+                window_hours: 24,
+                service_state: "active".to_string(),
+                relayhost: "[smtp.strato.de]:587".to_string(),
+                summary: MailRelaySummary {
+                    queued: 1,
+                    queue_bytes: 2048,
+                    oldest_queue_age_seconds: 30,
+                    sent: 2,
+                    deferred: 1,
+                    bounced: 0,
+                    rejected: 1,
+                    other: 0,
+                    total_events: 4,
+                    success_rate: 50.0,
+                },
+                queue: vec![MailQueueItem {
+                    queue_id: "ABC123DEF456".to_string(),
+                    queue_name: "deferred".to_string(),
+                    arrival_time: 1_700_000_000,
+                    arrival_at: "2023-11-14T22:13:20Z".to_string(),
+                    age_seconds: 30,
+                    message_size: 2048,
+                    sender: "alerts@olimo.me".to_string(),
+                    forced_expire: false,
+                    recipients: vec![MailQueueRecipient {
+                        address: "user@example.org".to_string(),
+                        delay_reason: "Connection timed out".to_string(),
+                    }],
+                }],
+                events: vec![],
+                analysis: MailAnalysis {
+                    status_counts: vec![],
+                    top_senders: vec![],
+                    top_recipient_domains: vec![],
+                    hourly: vec![MailHourBucket {
+                        hour: "2026-01-01T00:00:00Z".to_string(),
+                        sent: 1,
+                        ..MailHourBucket::default()
+                    }],
+                    insights: vec![MailInsight {
+                        tone: "warn".to_string(),
+                        title: "1 message(s) queued".to_string(),
+                        detail: "Inspect the queue".to_string(),
+                    }],
+                },
+            },
+        }
+    }
+}
+
+impl MailRelayProbe for MockMailRelay {
+    fn snapshot(&self, hours: u32) -> MailRelaySnapshot {
+        let mut snapshot = self.snapshot.clone();
+        snapshot.window_hours = hours;
+        snapshot
+    }
+}
+
 struct MockPeripherals {
     report: Option<ProbeReport>,
     error: Option<String>,
@@ -839,6 +911,7 @@ fn fixture_with(configure: impl FnOnce(&mut AppConfig)) -> Fixture {
             resources: Arc::new(MockResources::sample()),
             rdp: Arc::new(rdp.clone()),
             files: Arc::new(files.clone()),
+            mail_relay: Arc::new(MockMailRelay::sample()),
             version: "test-version".to_string(),
         },
         system,
@@ -1959,4 +2032,29 @@ async fn resource_history_accepts_network_metrics() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json(&body)["kind"], "apps");
+}
+
+#[tokio::test]
+async fn mail_relay_dashboard_reports_queue_events_and_analysis() {
+    let fixture = fixture();
+    let (status, _, body) = get(&fixture, "/api/mail-relay?hours=6").await;
+    assert_eq!(status, StatusCode::OK);
+    let value = json(&body);
+    assert_eq!(value["available"], true);
+    assert_eq!(value["window_hours"], 6);
+    assert_eq!(value["service_state"], "active");
+    assert_eq!(value["relayhost"], "[smtp.strato.de]:587");
+    assert_eq!(value["summary"]["queued"], 1);
+    assert_eq!(value["summary"]["sent"], 2);
+    assert_eq!(value["queue"][0]["queue_id"], "ABC123DEF456");
+    assert_eq!(
+        value["queue"][0]["recipients"][0]["delay_reason"],
+        "Connection timed out"
+    );
+    assert_eq!(value["analysis"]["insights"][0]["tone"], "warn");
+    assert_eq!(value["analysis"]["hourly"][0]["sent"], 1);
+
+    let (status, _, body) = get(&fixture, "/api/mail-relay?hours=999").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json(&body)["window_hours"], 168);
 }

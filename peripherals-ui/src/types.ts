@@ -559,11 +559,95 @@ export interface NetworkTopology {
   sandboxes: NetworkSandbox[];
 }
 
+export interface MailQueueRecipient {
+  address: string;
+  delay_reason: string;
+}
+
+export interface MailQueueItem {
+  queue_id: string;
+  queue_name: string;
+  arrival_time: number;
+  arrival_at: string;
+  age_seconds: number;
+  message_size: number;
+  sender: string;
+  forced_expire: boolean;
+  recipients: MailQueueRecipient[];
+}
+
+export interface MailEvent {
+  time: string;
+  queue_id: string;
+  sender: string;
+  recipient: string;
+  recipient_domain: string;
+  relay: string;
+  status: string;
+  dsn: string;
+  delay: number | null;
+  detail: string;
+}
+
+export interface MailRelaySummary {
+  queued: number;
+  queue_bytes: number;
+  oldest_queue_age_seconds: number;
+  sent: number;
+  deferred: number;
+  bounced: number;
+  rejected: number;
+  other: number;
+  total_events: number;
+  success_rate: number;
+}
+
+export interface MailCount {
+  name: string;
+  count: number;
+}
+
+export interface MailHourBucket {
+  hour: string;
+  sent: number;
+  deferred: number;
+  bounced: number;
+  rejected: number;
+  total: number;
+}
+
+export interface MailInsight {
+  tone: string;
+  title: string;
+  detail: string;
+}
+
+export interface MailAnalysis {
+  status_counts: MailCount[];
+  top_senders: MailCount[];
+  top_recipient_domains: MailCount[];
+  hourly: MailHourBucket[];
+  insights: MailInsight[];
+}
+
+export interface MailRelaySnapshot {
+  available: boolean;
+  generated_at: string;
+  window_hours: number;
+  service_state: string;
+  relayhost: string;
+  summary: MailRelaySummary;
+  queue: MailQueueItem[];
+  events: MailEvent[];
+  analysis: MailAnalysis;
+}
+
 export type AppTab =
   | "dashboard"
   | "sessions"
   | "services"
   | "sandboxes"
+  | "mail"
   | "network"
   | "resources"
   | "logs"

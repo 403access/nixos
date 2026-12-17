@@ -10,6 +10,7 @@ use nixos_control::config::AppConfig;
 use nixos_control::files::{FileBrowser, LocalFiles};
 use nixos_control::history::{StatusHistory, DEFAULT_HISTORY_CAPACITY};
 use nixos_control::jobs::JobManager;
+use nixos_control::mail::{LocalMailRelay, MailRelayProbe};
 use nixos_control::peripherals::LocalPeripherals;
 use nixos_control::rdp::{LocalRdp, RdpReset};
 use nixos_control::resources::{ResourceMonitor, ResourceProbe, SAMPLE_INTERVAL};
@@ -109,6 +110,7 @@ async fn main() {
     let resources: Arc<dyn ResourceProbe> = resource_monitor.clone();
     let rdp: Arc<dyn RdpReset> = Arc::new(LocalRdp::default());
     let files: Arc<dyn FileBrowser> = Arc::new(LocalFiles);
+    let mail_relay: Arc<dyn MailRelayProbe> = Arc::new(LocalMailRelay::new());
     let state = AppState {
         config,
         system,
@@ -120,6 +122,7 @@ async fn main() {
         resources,
         rdp,
         files,
+        mail_relay,
         version: VERSION.to_string(),
     };
     let app = build_router(state);

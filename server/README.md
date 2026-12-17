@@ -10,6 +10,7 @@ for reference.
 src/main.rs          CLI entry point and TCP listener
 src/api.rs           Axum routes, middleware, request/response shapes
 src/jobs.rs          Asynchronous rebuild jobs and 64 KiB output tail buffer
+src/mail.rs          Postfix queue/journal probe and mail relay analysis
 src/commands.rs      Shell-free command execution with timeouts
 src/system/          Host probes (status, services, storage, generations, ...)
 src/peripherals/     Logitech HID++ receiver probe (read-only)
@@ -77,6 +78,7 @@ routes remain same-origin.
 | `GET` | `/api/status` | Full system snapshot |
 | `GET` | `/api/network` | Interfaces, routes, DNS, VPN and sandbox links |
 | `GET` | `/api/peripherals` | Logitech receiver and paired devices (read-only) |
+| `GET` | `/api/mail-relay?hours=24` | Postfix queue, relayed items, reports and analysis |
 | `GET` | `/api/services` | systemd service units |
 | `POST` | `/api/services/{unit}/{action}` | Start/stop/restart/enable/… |
 | `GET` | `/api/services/{unit}/logs?lines=200` | Service journal |
