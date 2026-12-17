@@ -113,9 +113,9 @@ BUN_CONFIG_REGISTRY=http://100.86.218.104:4873/
 Coolify injects build-time variables into Dockerfile builds as build ARGs
 (`ARG` declarations are added automatically), passes them to Nixpacks/Railpack
 and exposes them to Docker Compose builds through the build-time env file.
-They are currently set on the `demo-compose` application; add the same
-variables to any new Coolify application or service that runs JavaScript
-package installs during its build. The IP is used because Coolify build
+They are currently set on the `demo-compose` and `modular-ai-platform`
+applications; add the same variables to any new Coolify application or service
+that runs JavaScript package installs during its build. The IP is used because Coolify build
 containers have a separate resolver from the host.
 
 **NixOS local builds.** `myNpmRegistry` (`npm-registry.nix`) sets

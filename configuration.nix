@@ -75,6 +75,9 @@
       ./gitea.nix
       ./coolify.nix
       ./verdaccio.nix
+      ./opencode.nix
+      ./pocket-id.nix
+      ./gitea-coolify-bridge.nix
       ./npm-registry.nix
     ];
 
@@ -185,6 +188,34 @@
     port = 4873;
     bindAddress = "100.86.218.104";
   };
+
+  # OpenCode server in hardened Docker on the host. HTTP is published on the
+  # Tailscale address so Tailscale clients can connect without exposing it to
+  # the LAN. State, workspace and the generated server password live in
+  # /var/lib/opencode. See docs/opencode.md.
+  myOpencode = {
+    enable = true;
+    port = 4096;
+    bindAddress = "100.86.218.104";
+  };
+
+  # Pocket ID identity provider (OIDC) for SSO. Loopback listener published
+  # only inside the tailnet via Tailscale Serve HTTPS (8443; 443 is
+  # nixos-control). State and the generated encryption key live under
+  # /var/lib/pocket-id. See docs/sso.md.
+  myPocketId = {
+    enable = true;
+    port = 1411;
+    publicUrl = "https://nixos.tail8e6471.ts.net:8443";
+    tailscaleServe = {
+      enable = true;
+      httpsPort = 8443;
+    };
+  };
+
+  # Mirror Coolify deployment pipelines, deployed URLs and PR preview URLs into
+  # Gitea commit statuses and PR comments. See docs/gitea-coolify-bridge.md.
+  myGiteaCoolifyBridge.enable = true;
 
   # Route local npm/yarn/pnpm/bun/corepack builds on this host through the
   # Verdaccio registry above (session env vars plus root/nixos config files).

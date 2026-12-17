@@ -1,0 +1,61 @@
+# OpenCode server (serve + web UI).
+#
+# Runs unprivileged as UID/GID 1000 (the host `nixos` user), read-only root
+# filesystem, all capabilities dropped, no new privileges and no host Docker
+# socket. Only the OpenCode home directory and the workspace are writable.
+#
+# State and config are bind-mounted from /var/lib/opencode by the myOpencode
+# module. OPENCODE_PASSWORD comes from the generated env file in secrets/.
+name: opencode
+
+services:
+  opencode:
+    image: ${OPENCODE_IMAGE:-ghcr.io/anomalyco/opencode:2.5.1}
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 1024
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    environment:
+      HOME: /home/opencode
+      XDG_CONFIG_HOME: /home/opencode/.config
+      XDG_DATA_HOME: /home/opencode/.local/share
+      XDG_CACHE_HOME: /home/opencode/.cache
+      XDG_STATE_HOME: /home/opencode/.local/state
+    # Later files override earlier ones; keep the generated password last so
+    # the optional env file cannot change it accidentally.
+    env_file:
+      - ${OPENCODE_ENV_FILE:-/var/lib/opencode/env}
+      - ${OPENCODE_PASSWORD_ENV_FILE:-/var/lib/opencode/secrets/server.env}
+    command:
+      - serve
+      - --hostname
+      - 0.0.0.0
+      - --port
+      - "4096"
+    working_dir: /workspace
+    volumes:
+      - ${OPENCODE_HOME_DIR:-/var/lib/opencode/home}:/home/opencode
+      - ${OPENCODE_WORKSPACE_DIR:-/var/lib/opencode/workspace}:/workspace
+    ports:
+      - "${OPENCODE_BIND_ADDRESS:-127.0.0.1}:${OPENCODE_HOST_PORT:-4096}:4096"
+    networks:
+      - edge
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'wget -q -O /dev/null --header "Authorization: Basic $$(printf "opencode:%s" "$$OPENCODE_PASSWORD" | base64)" http://127.0.0.1:4096/api/info || exit 1'
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+networks:
+  edge:
+    driver: bridge

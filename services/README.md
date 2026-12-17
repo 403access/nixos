@@ -47,6 +47,12 @@ Host-level services live outside `/var/lib/projects`:
   exposing it to the LAN, and its admin password is generated at
   `/var/lib/verdaccio/secrets/admin_password`. See
   [`docs/verdaccio.md`](../docs/verdaccio.md).
+- **OpenCode server** (`myOpencode`, `opencode.nix`) is the OpenCode HTTP
+  API and web UI in hardened Docker with state and workspace in
+  `/var/lib/opencode`. HTTP is published on the Tailscale address
+  `100.86.218.104:4096` without exposing it to the LAN; the server password is
+  generated at `/var/lib/opencode/secrets/server_password`. See
+  [`docs/opencode.md`](../docs/opencode.md).
 - **Coolify** (`myCoolify`, `coolify.nix`) is a deployment platform that
   manages the host Docker daemon over root SSH. Its state and compose files
   live in `/data/coolify` (not `/var/lib/projects`), and its dashboard is

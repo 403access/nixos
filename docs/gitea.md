@@ -109,16 +109,17 @@ Gitea hosts 146 repositories: 145 migrated from GitHub (account `403access`
 and its organisations, with GitHub left untouched) plus the existing
 `bravecrumb-innovations-ug/demo-compose` repository. Personal repositories
 live under the `nixos` user; organisation repositories live under
-same-named Gitea organisations.
+same-named Gitea organisations. `modular-ai-platform` was moved from `nixos`
+into `bravecrumb-innovations-ug` and is deployed there through Coolify.
 
 | Owner | Repositories | Source |
 | --- | ---: | --- |
-| `nixos` | 69 | GitHub `403access` (personal) |
+| `nixos` | 68 | GitHub `403access` (personal) |
 | `AgileEyes` | 21 | GitHub organisation |
 | `BeataraLabs` | 2 | GitHub organisation |
 | `bonuz-market-archive` | 35 | GitHub organisation |
 | `BotPotter` | 2 | GitHub organisation |
-| `bravecrumb-innovations-ug` | 1 | Local (`demo-compose`) |
+| `bravecrumb-innovations-ug` | 2 | Local (`demo-compose`) and `modular-ai-platform` (moved from `403access`) |
 | `NeuralCombat` | 2 | GitHub organisation |
 | `savegame-labs` | 1 | GitHub organisation |
 | `SolaceMarket` | 1 | GitHub organisation |
@@ -150,9 +151,13 @@ sends `push` events on `main` to Coolify's manual Gitea webhook endpoint:
 http://127.0.0.1:8001/webhooks/source/gitea/events/manual
 ```
 
-The webhook is signed with a shared secret stored in Coolify's
-`manual_webhook_secret_gitea` for the `demo-compose` application. Coolify
-clones `http://nixos.tail8e6471.ts.net:3002/bravecrumb-innovations-ug/demo-compose.git`
+The organization webhook is signed with the secret stored in Coolify's
+`manual_webhook_secret_gitea` for the `demo-compose` application. The
+`modular-ai-platform` repository has its own repository-level `push` webhook
+on `main` to the same endpoint, signed with that application's separate
+`manual_webhook_secret_gitea`. Coolify clones
+`http://nixos.tail8e6471.ts.net:3002/bravecrumb-innovations-ug/demo-compose.git`
+and `http://nixos.tail8e6471.ts.net:3002/bravecrumb-innovations-ug/modular-ai-platform.git`
 from its helper container because Docker containers do not use the host's
 `/etc/hosts`. The firewall rule above lets the helper reach Gitea on that
 Tailscale address while keeping the LAN blocked.

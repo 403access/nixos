@@ -23,7 +23,8 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
 - **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the Index Explorer compares UMAP/t-SNE/PCA projections, HDBSCAN clusters, ten aggregate visualisations (word cloud, 3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubbles, violins), chunk browsing and text/vector/hybrid retrieval, and Datasette offers generic SQL over a snapshot; the indexer cannot write to the pool.
 - **OCR Lab** — a CPU-first benchmark for Tesseract, OCRia, MiniCPM-OCR and Jev on the same read-only pool, with layered references, quality/quantity metrics, combination strategies, a React dashboard, a forkable visual pipeline studio with simulations/tests, Docusaurus docs and a marketing site.
-- **Host services** — Gitea runs as a native NixOS service (loopback SSH; HTTP on loopback and Tailscale with LAN firewalled); Verdaccio runs as a private npm registry in hardened Docker with HTTP on the Tailscale address for Tailscale/Coolify (LAN not exposed); Coolify runs in Docker with its dashboard on loopback, manages the host Docker daemon through a dedicated root SSH key, and receives Gitea push webhooks for deployments. See [`docs/gitea.md`](docs/gitea.md), [`docs/verdaccio.md`](docs/verdaccio.md) and [`docs/coolify.md`](docs/coolify.md).
+- **Host services** — Gitea runs as a native NixOS service (loopback SSH; HTTP on loopback and Tailscale with LAN firewalled); Verdaccio runs as a private npm registry in hardened Docker with HTTP on the Tailscale address for Tailscale/Coolify (LAN not exposed); OpenCode server runs in hardened Docker with its API/web UI on the Tailscale address and a workspace under `/var/lib/opencode`; Coolify runs in Docker with its dashboard on loopback, manages the host Docker daemon through a dedicated root SSH key, and receives Gitea push webhooks for deployments. See [`docs/gitea.md`](docs/gitea.md), [`docs/verdaccio.md`](docs/verdaccio.md), [`docs/opencode.md`](docs/opencode.md) and [`docs/coolify.md`](docs/coolify.md).
+- **Single sign-on** — Pocket ID runs natively as a tailnet-only OpenID Connect identity provider (`https://nixos.tail8e6471.ts.net:8443` via Tailscale Serve) with passkey login. Per-app OIDC integration (Gitea, Coolify, Grafana, own apps) and forward-auth are tracked in [`docs/sso.md`](docs/sso.md).
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
 - **Peripherals** — Logitech receiver details, paired devices, battery, signal strength, and firmware, read over HID++.
 - **Agent sandboxes** — untrusted agents and their Docker containers run in KVM microVMs with a separate kernel and network namespace. The host can reach a sandbox; a sandbox cannot reach the host or another sandbox. Work is shared only through an exclusive workspace or explicit `--share` folders. The web console and iOS app can list, create, start, stop, remove and read logs from sandboxes.
@@ -227,7 +228,8 @@ Gitea hosts 145 repositories migrated from GitHub plus the local
 `bravecrumb-innovations-ug/demo-compose` repository; the `nixos` user and all
 organisations have `.profile` READMEs with category-grouped repository tables.
 The organization **Bravecrumb Innovations UG** (`bravecrumb-innovations-ug`)
-also has a signed push webhook to Coolify. See [docs/gitea.md](docs/gitea.md)
+also has a signed push webhook to Coolify and hosts `modular-ai-platform`,
+which is deployed there through Coolify. See [docs/gitea.md](docs/gitea.md)
 for login, profiles, operations, backup and troubleshooting.
 
 ## Verdaccio
@@ -257,6 +259,32 @@ builds on the NixOS host to use it, and Coolify applications get matching
 build-time environment variables; the macOS workstation is configured with the
 same registry URL. See [docs/verdaccio.md](docs/verdaccio.md) for build
 configuration, npm usage, backup, upgrades and troubleshooting.
+
+## OpenCode server
+
+`myOpencode` runs the [OpenCode](https://opencode.ai) server (`opencode serve`)
+in hardened Docker on the host. HTTP and the web UI are published on the
+Tailscale address `100.86.218.104:4096` so Tailscale clients can connect
+directly (`http://nixos.tail8e6471.ts.net:4096/`); binding the Tailscale
+address instead of `0.0.0.0` keeps the server off the LAN.
+
+```nix
+myOpencode = {
+  enable = true;
+  port = 4096;                      # host port
+  bindAddress = "100.86.218.104";   # Tailscale address; LAN not exposed
+  # workspaceDir = "/mnt/tank/projects";
+};
+```
+
+The server uses HTTP Basic auth with username `opencode`; its generated
+password is at `/var/lib/opencode/secrets/server_password`. State, config,
+sessions and provider credentials live under `/var/lib/opencode/home`, the
+default workspace is `/var/lib/opencode/workspace`, and optional provider keys
+go in `/var/lib/opencode/env`. Connect a client with
+`OPENCODE_PASSWORD=... opencode --server http://nixos.tail8e6471.ts.net:4096`.
+See [docs/opencode.md](docs/opencode.md) for configuration, workspace layout,
+backup, upgrades and troubleshooting.
 
 ## Coolify
 
@@ -614,6 +642,13 @@ services/templates/verdaccio/  Verdaccio hardened npm registry compose file
 verdaccio.nix              NixOS module: Verdaccio npm registry (HTTP tailnet/Coolify), state /var/lib/verdaccio
 npm-registry.nix           Route local npm/yarn/pnpm/bun/corepack builds through Verdaccio
 docs/verdaccio.md          Verdaccio: npm registry, build clients/cache, admin login, state, backup, upgrades
+services/templates/opencode/  OpenCode server hardened compose file
+opencode.nix               NixOS module: OpenCode server (HTTP tailnet), state /var/lib/opencode
+docs/opencode.md           OpenCode server: auth, workspace, provider keys, state, backup, upgrades
+pocket-id.nix              NixOS module: Pocket ID OIDC identity provider (Tailscale Serve HTTPS)
+docs/sso.md                Single sign-on design, Pocket ID setup/runbook and rollout phases
+gitea-coolify-bridge.nix  NixOS module: sync Coolify deployments, URLs and PR previews into Gitea
+docs/gitea-coolify-bridge.md  Gitea/Coolify statuses, preview routing and bridge operations
 services/templates/coolify/  Coolify compose templates and upstream upgrade scripts
 coolify.nix                NixOS module: Coolify on 127.0.0.1:8001, bootstrapped in /data/coolify
 scripts/coolify-start.sh   Coolify state/env bootstrap and compose startup
