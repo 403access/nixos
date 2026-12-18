@@ -231,8 +231,9 @@ organisations have `.profile` READMEs with category-grouped repository tables.
 The organization **Bravecrumb Innovations UG** (`bravecrumb-innovations-ug`)
 also has a signed push webhook to Coolify and hosts `modular-ai-platform`,
 which is deployed there through Coolify. The service overview at
-<https://domains.intern.olimo.me/> groups deployed services into app-category
-areas (**DevOps**, **Product**, **AI & Data**); the corresponding repositories
+<https://domains.intern.olimo.me/> has a switch between public/private → type
+grouping (default) and type-only app-category areas (**DevOps**, **Product**,
+**AI & Data**); the corresponding repositories
 carry `type-devops`, `type-product` and `type-ai-data` Gitea topics (Gitea
 rejects underscores in topic names, so `type-` is used instead of `type_`).
 Additional repository-level types include `type-infrastructure` on both

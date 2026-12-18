@@ -198,9 +198,11 @@ private repository names listed in the README are visible on the tailnet. See
 ### App categories and repository topics
 
 The service overview at <https://domains.intern.olimo.me/> (from
-`infrastructure/domains`) groups deployed services into app-category areas:
-**DevOps**, **Product** and **AI & Data**. The source repositories for those
-services carry the matching repository topics in Gitea:
+`infrastructure/domains`) has a grouping switch: by default it groups services
+first by **public / private** access and then by app-category type areas;
+switched off it shows type-only areas (**DevOps**, **Product** and
+**AI & Data**). The source repositories for those services carry the matching
+repository topics in Gitea:
 
 | Area | Topic | Repositories |
 | --- | --- | --- |
