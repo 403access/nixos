@@ -212,8 +212,16 @@ Gitea topic names only accept lowercase letters, digits and hyphens, so the
 category topics use the `type-` prefix instead of `type_` (the API rejects
 underscores as invalid topics). Repositories that back services in several
 categories (such as `infrastructure/nixos`) carry one `type-*` topic per
-category. Add the matching topic when a new service is added to the overview
-and keep the table in `infrastructure/domains/README.md` in sync.
+category. Type topics are additive and also cover repository-level roles
+independent of the overview area:
+
+| Type | Topic | Repositories |
+| --- | --- | --- |
+| Infrastructure | `type-infrastructure` | `infrastructure/nixos`, `infrastructure/domains` |
+| Experiment | `type-experiment` | `bravecrumb-innovations-ug/demo-compose`, `nixos/neues-repo`, `nixos/Philosophy-Trinary-System`, `nixos/simplesystem-recruitment-task`, `nixos/test-nextjs-app-router-api-cache`, `BeataraLabs/web-audio-api-realtime-processing-performance`, `webxauth/auth-prototype`, `webxauth/useWalletAuth-example`, `webxauth/webxauth-ui-demo` |
+
+Add the matching topic when a new service or repository is added to the
+overview and keep the tables in `infrastructure/domains/README.md` in sync.
 
 ## Webhooks and Coolify
 
