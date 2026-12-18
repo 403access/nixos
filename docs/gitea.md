@@ -195,6 +195,26 @@ Because the `.profile` repository must be public for Gitea to display it,
 private repository names listed in the README are visible on the tailnet. See
 [`../SECURITY.md`](../SECURITY.md#gitea-http-is-reachable-from-tailscale-and-coolifys-docker-network).
 
+### App categories and repository topics
+
+The service overview at <https://domains.intern.olimo.me/> (from
+`infrastructure/domains`) groups deployed services into app-category areas:
+**DevOps**, **Product** and **AI & Data**. The source repositories for those
+services carry the matching repository topics in Gitea:
+
+| Area | Topic | Repositories |
+| --- | --- | --- |
+| DevOps | `type-devops` | `infrastructure/nixos`, `infrastructure/domains` |
+| Product | `type-product` | `bravecrumb-innovations-ug/demo-compose`, `nixos/ui-storybook`, `bravecrumb-innovations-ug/modular-ai-platform`, `bravecrumb-innovations-ug/managr` |
+| AI & Data | `type-ai-data` | `infrastructure/nixos` |
+
+Gitea topic names only accept lowercase letters, digits and hyphens, so the
+category topics use the `type-` prefix instead of `type_` (the API rejects
+underscores as invalid topics). Repositories that back services in several
+categories (such as `infrastructure/nixos`) carry one `type-*` topic per
+category. Add the matching topic when a new service is added to the overview
+and keep the table in `infrastructure/domains/README.md` in sync.
+
 ## Webhooks and Coolify
 
 The organization **Bravecrumb Innovations UG**
