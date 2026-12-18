@@ -235,6 +235,9 @@ which is deployed there through Coolify. The service overview at
 areas (**DevOps**, **Product**, **AI & Data**); the corresponding repositories
 carry `type-devops`, `type-product` and `type-ai-data` Gitea topics (Gitea
 rejects underscores in topic names, so `type-` is used instead of `type_`).
+Additional repository-level types include `type-infrastructure` on both
+`infrastructure` organisation repositories and `type-experiment` on
+experimental/prototype repositories.
 See [docs/gitea.md](docs/gitea.md#app-categories-and-repository-topics)
 for login, profiles, categories, operations, backup and troubleshooting.
 
