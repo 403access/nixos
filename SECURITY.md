@@ -255,7 +255,12 @@ a read-only root filesystem and does not mount the host Docker socket; only
 The bootstrap admin password lives at
 `/var/lib/verdaccio/secrets/admin_password` (mode 0600, root-owned) and the
 bcrypt htpasswd file at `/var/lib/verdaccio/storage/htpasswd` (mode 0600,
-owned by the container user). Protect backups of `/var/lib/verdaccio`.
+owned by the container user). Pocket ID OIDC login uses the pinned
+`verdaccio-openid` plugin with the root-only client secret at
+`/var/lib/verdaccio/secrets/oidc_client_secret` (mode 0600); only Pocket ID
+users in the `admins` group may sign in. The OIDC plugin is mounted read-only
+from the Nix store, while OIDC state lives under
+`/var/lib/verdaccio/storage/openid`. Protect backups of `/var/lib/verdaccio`.
 Self-registration is disabled (`max_users: -1`); anonymous clients on the
 tailnet can read/proxy packages (`access: $all`), while publishing and
 unpublishing require authentication (`$authenticated`). Tighten

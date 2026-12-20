@@ -264,13 +264,14 @@ and `tank-index`.
 
 Pocket ID clients created (confidential, consent skipped, group restriction off —
 signups are disabled in Pocket ID so only the admin user exists; PKCE is
-enabled except for Gitea, which does not support it yet):
+enabled except where a client does not support it yet):
 
 | Service | Pocket ID client callback URL | Live integration |
 | --- | --- | --- |
 | **Gitea** | `https://gitea.intern.olimo.me/user/oauth2/pocket-id/callback` | Caddy `olimo-me` vhost `gitea.intern.olimo.me` → `127.0.0.1:3002`; OIDC source `pocket-id` (provider `openidConnect`, discovery `https://id.intern.olimo.me/.well-known/openid-configuration`, scopes `openid email profile groups`, group claim `groups`, admin group `admins`, skip local 2FA); Pocket ID client has `pkce_enabled=0` because Gitea 1.23 does not send `code_challenge`; `[oauth2_client] ENABLE_AUTO_REGISTRATION=true`, `ACCOUNT_LINKING=auto`, `USERNAME=preferred_username`; Pocket ID external identity is linked via `external_login_user` to the existing local admin account `nixos` (id 1, email `pocket-id.intern@olimo.me`), duplicate auto-created `admin` user removed; local `nixos` password remains break-glass |
 | **Coolify** | `https://coolify.intern.olimo.me/auth/oidc/callback` | Caddy `olimo-me` vhost `coolify.intern.olimo.me` → `127.0.0.1:8001`; Coolify `oauth_settings` provider `oidc`: enabled, `base_url=https://id.intern.olimo.me`, explicit redirect URI, scopes `openid email profile`, PKCE, verified email required, `allow_registration=false`, `auto_join_root_team=false`, label `Pocket ID`; local root admin remains break-glass |
 | **Grafana** | `https://grafana.intern.olimo.me/login/generic_oauth` | Caddy `olimo-me` vhost `grafana.intern.olimo.me` → `127.0.0.1:3000`; `myTankIndex.grafanaOidc` enabled with `issuerUrl=https://id.intern.olimo.me`, `publicUrl=https://grafana.intern.olimo.me/`, `tailscaleServe.enable=false`; client ID/secret files under `/var/lib/projects/tank-index/secrets/pocket_id_client_id` (and `_secret`); `GF_AUTH_GENERIC_OAUTH_USE_PKCE=true`; JWKS validation enabled; role path `contains(groups[*], 'admins') && 'Admin' || 'Viewer'`; local admin remains break-glass |
+| **Verdaccio** | `https://verdaccio.intern.olimo.me/-/oauth/callback` and `https://verdaccio.intern.olimo.me/-/oauth/callback/authn` | Caddy `olimo-me` vhost `verdaccio.intern.olimo.me` → `100.86.218.104:4873`; `myVerdaccio.openid` enabled with `verdaccio-openid@0.21.1` (pinned Nix build mounted read-only), `provider-host=https://id.intern.olimo.me`, scopes `openid email profile groups`, groups claim `groups`, `authorized-groups = ["admins"]`, `username-claim=email`, `keep-passwd-login=true`, file state store under `/var/lib/verdaccio/storage/openid`; client ID in `configuration.nix` (`b37e2262-e7a7-49b2-9226-218bfd3b22de`) and secret in `/var/lib/verdaccio/secrets/oidc_client_secret`; Pocket ID client has `pkce_enabled=0` because the plugin does not send `code_challenge`; local htpasswd admin remains break-glass |
 | **Coolify-deployed apps** | per app | Native OIDC where supported; previews use forward-auth or a shared callback in Phase 3 |
 
 Verified from the Mac and host after switching to clean `:443`:
@@ -284,7 +285,11 @@ Verified from the Mac and host after switching to clean `:443`:
 - Grafana `GET /login/generic_oauth` → `302` to `https://id.intern.olimo.me/authorize?...`
   with PKCE `code_challenge` (`GF_AUTH_GENERIC_OAUTH_USE_PKCE=true`), accepted by
   Pocket ID
-- Grafana and Coolify login pages show the **Pocket ID** button.
+- Verdaccio `GET /-/oauth/authorize` → `302` to `https://id.intern.olimo.me/authorize?...`
+  with callback `https://verdaccio.intern.olimo.me/-/oauth/callback` (and CLI
+  `/callback/authn`), accepted by Pocket ID into the interaction flow; the web
+  UI shows the **Sign in with Pocket ID** button alongside local password login.
+- Grafana, Coolify and Verdaccio login pages show the **Pocket ID** button.
 - Coolify and Grafana containers fetch Pocket ID discovery over HTTPS on
   `:443` through the hairpin rules.
 - `sudo /etc/nixos/scripts/sso-ingress-test.sh host` and
@@ -316,8 +321,8 @@ Verified from the Mac and host after switching to clean `:443`:
 
 - **Break-glass**: keep local admin passwords for Gitea (`/var/lib/gitea/secrets/admin_password`),
   Coolify (`/data/coolify/root-password`), Grafana
-  (`/var/lib/projects/tank-index/secrets/grafana_admin_password`) and
-  nixos-control.
+  (`/var/lib/projects/tank-index/secrets/grafana_admin_password`), Verdaccio
+  (`/var/lib/verdaccio/secrets/admin_password`) and nixos-control.
 - **Verified email claim (`email_verified`):** Coolify requires
   `email_verified: true` from the OIDC provider, both for its
   `require_email_verified` setting and when linking an OIDC identity to an
@@ -335,8 +340,8 @@ Verified from the Mac and host after switching to clean `:443`:
 - **Callback URLs** are independent of the issuer origin; moving the issuer
   between `:8443` and `:443` only changes issuer/discovery settings.
 - **PKCE per client:** Pocket ID can require PKCE (`pkce_enabled=1`). Gitea
-  1.23 does not send `code_challenge`, so its Pocket ID client must have
-  `pkce_enabled=0`; otherwise `/authorize` returns
+  1.23 and `verdaccio-openid@0.21.1` do not send `code_challenge`, so their
+  Pocket ID clients must have `pkce_enabled=0`; otherwise `/authorize` returns
   `invalid_request: This client requires PKCE, but the 'code_challenge'
   parameter is missing.` Coolify sends PKCE natively; Grafana needs
   `GF_AUTH_GENERIC_OAUTH_USE_PKCE=true`. The smoke test follows each app's
@@ -355,7 +360,7 @@ Caddy `forward_auth` / Traefik `ForwardAuth` middleware at it.
 | Service | Plan |
 | --- | --- |
 | **OpenCode** (`opencode.nix`) | Basic-auth-only server; OIDC is an open upstream feature. Gate the browser UI with forward-auth while planning a separate hostname/path for CLI/API Basic clients, or keep it tailnet-only for now |
-| **Verdaccio UI** (`verdaccio.nix`) | Keep htpasswd/npm tokens for registry clients; forward-auth only the web UI if exposed. Do not break `npm login` |
+| **Verdaccio UI** (`verdaccio.nix`) | Native Pocket ID OIDC is enabled via `verdaccio-openid` for both web UI and npm CLI; keep local htpasswd admin as break-glass (no forward-auth needed) |
 | **tank-index** Explorer, Datasette, Prometheus, MCP | No built-in auth on these endpoints; keep loopback/tailnet-only or forward-auth every human route; never expose Prometheus/MCP unauthenticated |
 | **OCR Lab** (`ocr-lab.nix`) | Forward-auth for the dashboard; existing optional token file for API; OIDC bearer later for state-changing APIs |
 | **peripherals UI** (`nixos-control-web.nix`) | Replace shared token in `localStorage` with BFF session (below), then forward-auth/origin-gate as needed |
@@ -447,7 +452,11 @@ Status legend: `[x]` done in repo/live, `[ ]` pending.
 
 - [x] Gitea served over HTTPS at `https://gitea.intern.olimo.me/` via Caddy
       `olimo-me` (legacy HTTP `:3002` retained for Coolify helper clones).
-- [x] Pocket ID clients created for Gitea, Coolify and Grafana.
+- [x] Pocket ID clients created for Gitea, Coolify, Grafana and Verdaccio.
+- [x] Verdaccio Pocket ID login via pinned `verdaccio-openid` plugin
+      (`myVerdaccio.openid`, callbacks `/-/oauth/callback` and
+      `/-/oauth/callback/authn`, `admins` group restriction, local htpasswd
+      admin retained as break-glass).
 - [x] Gitea OIDC auth source `pocket-id` configured with discovery at
       `https://id.intern.olimo.me/.well-known/openid-configuration`,
       auto-registration and `admins` group mapping; local admin break-glass
@@ -457,8 +466,9 @@ Status legend: `[x]` done in repo/live, `[ ]` pending.
 - [x] Grafana published at `https://grafana.intern.olimo.me/` and configured
       with Pocket ID OIDC (`issuerUrl=https://id.intern.olimo.me`), JWKS
       validation and group role mapping; local admin break-glass retained.
-- [x] All three authorization redirects start at `https://id.intern.olimo.me/authorize`
-      with no `:8443` and are accepted by Pocket ID into the interaction flow.
+- [x] All four authorization redirects (Gitea, Coolify, Grafana, Verdaccio)
+      start at `https://id.intern.olimo.me/authorize` with no `:8443` and are
+      accepted by Pocket ID into the interaction flow.
 - [x] Gitea OIDC login verified end to end; Gitea Pocket ID client has
       `pkce_enabled=0` (Gitea 1.23 lacks PKCE), Grafana has PKCE enabled,
       Coolify sends PKCE natively; the `admins` group claim drives Gitea admin

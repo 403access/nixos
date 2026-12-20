@@ -25,7 +25,51 @@ let
   compose = "${pkgs.docker-compose}/bin/docker-compose "
     + "--project-directory ${stateDir} -f ${stateDir}/compose.yaml";
 
-  configYaml = (pkgs.formats.yaml { }).generate "verdaccio-config.yaml" cfg.settings;
+  # verdaccio-openid adds Pocket ID OIDC login for the web UI and npm CLI.
+  # Build the pinned plugin with its production dependencies; it is mounted
+  # read-only into the container's plugin directory.
+  openidPluginVersion = "0.21.1";
+  openidPluginTarball = pkgs.fetchurl {
+    url = "https://registry.npmjs.org/verdaccio-openid/-/verdaccio-openid-${openidPluginVersion}.tgz";
+    hash = "sha256-s7r+VOJv6+gOmO02cPBLXLH6vHRw0IiFDe65fX/tNu8=";
+  };
+  openidPluginSrc = pkgs.runCommand "verdaccio-openid-src-${openidPluginVersion}" { } ''
+    mkdir -p $out
+    ${pkgs.gnutar}/bin/tar -xzf ${openidPluginTarball} --strip-components=1 -C $out
+    ${pkgs.coreutils}/bin/install -m 0644 ${./services/templates/verdaccio/openid/package.json} $out/package.json
+    ${pkgs.coreutils}/bin/install -m 0644 ${./services/templates/verdaccio/openid/package-lock.json} $out/package-lock.json
+  '';
+  openidPlugin = pkgs.buildNpmPackage {
+    pname = "verdaccio-openid";
+    version = openidPluginVersion;
+    src = openidPluginSrc;
+    npmDepsHash = "sha256-88dY4OnYIHM00uOhWAmyLgTP2gCEysMGl2U9086YCZU=";
+    npmInstallFlags = [ "--omit=optional" "--omit=peer" ];
+    dontNpmBuild = true;
+  };
+
+  openidSettings = lib.optionalAttrs cfg.openid.enable {
+    middlewares.openid.enabled = true;
+    auth.openid = {
+      "provider-host" = cfg.openid.providerHost;
+      "client-id" = cfg.openid.clientId;
+      # The plugin resolves this value from the environment; the secret is
+      # loaded from cfg.openid.clientSecretFile by the service start script.
+      "client-secret" = "VERDACCIO_OPENID_CLIENT_SECRET";
+      "username-claim" = cfg.openid.usernameClaim;
+      scope = "openid email profile groups";
+      "groups-claim" = "groups";
+      "keep-passwd-login" = true;
+      "login-button-text" = "Sign in with Pocket ID";
+      "store-type" = "file";
+      store-config.dir = "/verdaccio/storage/openid";
+    } // lib.optionalAttrs (cfg.openid.authorizedGroups != [ ]) {
+      "authorized-groups" = cfg.openid.authorizedGroups;
+    };
+  };
+
+  effectiveSettings = lib.recursiveUpdate cfg.settings openidSettings;
+  configYaml = (pkgs.formats.yaml { }).generate "verdaccio-config.yaml" effectiveSettings;
 
   start = pkgs.writeShellScript "verdaccio-start" ''
     set -euo pipefail
@@ -34,6 +78,7 @@ let
     ${pkgs.coreutils}/bin/install -d -m 0750 -o root -g root "${confDir}"
     ${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root "${secretDir}"
     ${pkgs.coreutils}/bin/install -d -m 0750 -o 10001 -g 65533 "${storageDir}"
+    ${pkgs.coreutils}/bin/install -d -m 0750 -o root -g root "${stateDir}/plugins"
 
     # Update the compose file on rebuild without touching package storage,
     # credentials or secrets.
@@ -57,6 +102,14 @@ let
     fi
     ${pkgs.coreutils}/bin/chown 10001:65533 "${htpasswdFile}"
     ${pkgs.coreutils}/bin/chmod 0600 "${htpasswdFile}"
+
+    ${lib.optionalString cfg.openid.enable ''
+      if [ ! -s "${cfg.openid.clientSecretFile}" ]; then
+        echo "Verdaccio OpenID is enabled but ${cfg.openid.clientSecretFile} is missing." >&2
+        exit 1
+      fi
+      export VERDACCIO_OPENID_CLIENT_SECRET="$(${pkgs.coreutils}/bin/cat "${cfg.openid.clientSecretFile}")"
+    ''}
 
     exec ${compose} up -d --remove-orphans
   '';
@@ -99,6 +152,47 @@ in
         The generated password is stored at
         `/var/lib/verdaccio/secrets/admin_password`.
       '';
+    };
+
+    openid = {
+      enable = lib.mkEnableOption "Pocket ID OIDC login for the Verdaccio web UI and npm CLI";
+
+      providerHost = lib.mkOption {
+        type = lib.types.str;
+        default = "https://id.intern.olimo.me";
+        description = "Pocket ID issuer URL (without a trailing slash).";
+      };
+
+      clientId = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        description = "Pocket ID OIDC client ID for Verdaccio.";
+      };
+
+      clientSecretFile = lib.mkOption {
+        type = lib.types.str;
+        default = "${secretDir}/oidc_client_secret";
+        description = ''
+          Root-only file containing the Pocket ID OIDC client secret. It is
+          passed to Verdaccio only through the container environment and is
+          never written into the world-readable Nix store.
+        '';
+      };
+
+      usernameClaim = lib.mkOption {
+        type = lib.types.str;
+        default = "email";
+        description = "OIDC claim used as the Verdaccio username.";
+      };
+
+      authorizedGroups = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ "admins" ];
+        description = ''
+          Pocket ID group claim values allowed to sign in. Leave empty to allow
+          any authenticated Pocket ID user.
+        '';
+      };
     };
 
     settings = lib.mkOption {
@@ -155,6 +249,13 @@ in
     myServices.enable = lib.mkDefault true;
     virtualisation.docker.enable = lib.mkDefault true;
 
+    assertions = [
+      {
+        assertion = !cfg.openid.enable || cfg.openid.clientId != "";
+        message = "myVerdaccio.openid.clientId is required when OpenID login is enabled.";
+      }
+    ];
+
     systemd.services.verdaccio = {
       description = "Verdaccio private npm registry (Docker)";
       wantedBy = [ "multi-user.target" ];
@@ -168,6 +269,7 @@ in
         VERDACCIO_HOST_PORT = toString cfg.port;
         VERDACCIO_CONFIG_FILE = configFile;
         VERDACCIO_STORAGE_DIR = storageDir;
+        VERDACCIO_OPENID_PLUGIN_DIR = "${openidPlugin}/lib/node_modules/verdaccio-openid";
       };
 
       serviceConfig = {

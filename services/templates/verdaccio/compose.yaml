@@ -23,10 +23,12 @@ services:
       VERDACCIO_PROTOCOL: http
       VERDACCIO_ADDRESS: 0.0.0.0
       VERDACCIO_PORT: "4873"
+      VERDACCIO_OPENID_CLIENT_SECRET: ${VERDACCIO_OPENID_CLIENT_SECRET:-}
       HOME: /tmp
     volumes:
       - ${VERDACCIO_CONFIG_FILE:-/var/lib/verdaccio/conf/config.yaml}:/verdaccio/conf/config.yaml:ro
       - ${VERDACCIO_STORAGE_DIR:-/var/lib/verdaccio/storage}:/verdaccio/storage
+      - ${VERDACCIO_OPENID_PLUGIN_DIR:-/var/lib/verdaccio/plugins}:/verdaccio/plugins/verdaccio-openid:ro
     ports:
       - "${VERDACCIO_BIND_ADDRESS:-127.0.0.1}:${VERDACCIO_HOST_PORT:-4873}:4873"
     healthcheck:

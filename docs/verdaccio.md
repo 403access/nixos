@@ -38,6 +38,14 @@ myVerdaccio = {
   bindAddress = "100.86.218.104";    # Tailscale address (not the LAN)
   adminUser = "admin";               # bootstrap user seeded once
   image = "docker.io/verdaccio/verdaccio:7.2.0";
+  openid = {
+    enable = true;
+    providerHost = "https://id.intern.olimo.me";
+    clientId = "<Pocket ID OIDC client ID>";
+    # clientSecretFile defaults to /var/lib/verdaccio/secrets/oidc_client_secret
+    authorizedGroups = [ "admins" ];
+    usernameClaim = "email";
+  };
 };
 ```
 
@@ -46,6 +54,8 @@ The default `settings` generate a `config.yaml` with:
 - `storage` under `/verdaccio/storage/data`
 - bcrypt `htpasswd` authentication at `/verdaccio/storage/htpasswd`
 - `max_users = -1` (self-registration disabled; only the bootstrap admin exists)
+- optional Pocket ID OIDC authentication and web UI login via the pinned
+  `verdaccio-openid` plugin mounted from the Nix store when `openid.enable` is on
 - anonymous read access (`access: $all`) and authenticated
   publish/unpublish (`publish/unpublish: $authenticated`)
 - the `npmjs` uplink proxying packages from `https://registry.npmjs.org/` with `cache: true` (missing package metadata and tarballs are downloaded once and cached under `/verdaccio/storage/data`, then served locally)
@@ -76,7 +86,70 @@ from the files above.
 
 The password file is only used to seed the htpasswd file once; later password
 changes made through the registry are preserved across restarts and rebuilds.
-The seeded admin is the only user because registration is disabled.
+The seeded admin is the only local htpasswd user because registration is disabled;
+it remains as the break-glass login while Pocket ID is unavailable.
+
+## Pocket ID single sign-on
+
+Verdaccio uses the pinned [`verdaccio-openid`](https://github.com/kuoruan/verdaccio-openid)
+plugin (`0.21.1`, built and mounted read-only from the Nix store) for Pocket ID
+OIDC login in the web UI and npm CLI. The `Pocket ID`/`Sign in with Pocket ID`
+button appears alongside the local password dialog because `keep-passwd-login`
+is enabled. Only users whose Pocket ID `groups` claim includes `admins` may
+sign in.
+
+The Pocket ID client **Verdaccio** has these callback URLs:
+
+- `https://verdaccio.intern.olimo.me/-/oauth/callback` — web UI
+- `https://verdaccio.intern.olimo.me/-/oauth/callback/authn` — npm Web Authn CLI
+
+The plugin does not send a PKCE challenge, so the Pocket ID client must keep
+`pkce_enabled=0` (like the Gitea client); otherwise Pocket ID rejects the
+authorize request with `invalid_request: This client requires PKCE, but the
+'code_challenge' parameter is missing.` The client ID is configured in
+`configuration.nix` (`myVerdaccio.openid.clientId`) and the client secret is
+stored root-only at `/var/lib/verdaccio/secrets/oidc_client_secret` (mode
+`0600`). The secret is passed to the container only through the service
+environment and is not written into the Nix store. OIDC state and user-info
+cache are stored under `/var/lib/verdaccio/storage/openid`.
+
+Web UI / npm login:
+
+```bash
+# opens Pocket ID in the browser (npm v9+ uses Web Authn by default)
+npm login --registry https://verdaccio.intern.olimo.me/
+# npm v8.14–v8.x:
+npm login --auth-type=web --registry https://verdaccio.intern.olimo.me/
+# older npm / alternative CLI helper:
+npx verdaccio-openid@latest --registry https://verdaccio.intern.olimo.me/
+```
+
+Existing `npm`, `pnpm` or Yarn sessions can also keep using the seeded
+htpasswd admin login as break-glass. When the OIDC client is recreated or the
+client secret rotates, write the new secret to
+`/var/lib/verdaccio/secrets/oidc_client_secret` (root, `0600`) and restart
+`verdaccio.service`.
+
+Operations:
+
+```bash
+sudo systemctl restart verdaccio
+sudo docker logs --tail 100 verdaccio-verdaccio-1
+```
+
+Verify discovery and the authorize start redirect from the host:
+
+```bash
+docker exec verdaccio-verdaccio-1 \
+  wget -qO- https://id.intern.olimo.me/.well-known/openid-configuration | head
+curl -sS -D - -o /dev/null https://verdaccio.intern.olimo.me/-/oauth/authorize | head
+```
+
+The second command should return `302` to
+`https://id.intern.olimo.me/authorize?...redirect_uri=https%3A%2F%2Fverdaccio.intern.olimo.me%2F-%2Foauth%2Fcallback...`.
+Pocket ID must accept that URL into `/interaction?...`; if it redirects back
+with `error=invalid_request` mentioning PKCE, set `pkce_enabled=0` on the
+Pocket ID client.
 
 ## Using the registry
 

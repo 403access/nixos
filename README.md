@@ -257,14 +257,21 @@ myVerdaccio = {
   enable = true;
   port = 4873;                    # host port
   bindAddress = "100.86.218.104"; # Tailscale address; LAN not exposed
+  openid = {
+    enable = true;                # Pocket ID login via verdaccio-openid
+    clientId = "<Pocket ID OIDC client ID>";
+  };
 };
 ```
 
-The bootstrap user is `admin`; its generated password is at
+The web UI and npm CLI sign in through Pocket ID (`admins` group required; the
+OIDC client secret is root-only at
+`/var/lib/verdaccio/secrets/oidc_client_secret`). The bootstrap local user
+`admin` remains as break-glass; its generated password is at
 `/var/lib/verdaccio/secrets/admin_password`. State lives under
-`/var/lib/verdaccio` (packages, htpasswd, config, secrets). Registration is
-disabled and only authenticated users may publish. Missing packages are
-proxied and cached locally from npmjs.org.
+`/var/lib/verdaccio` (packages, htpasswd, config, secrets, OIDC state).
+Registration is disabled and only authenticated users may publish. Missing
+packages are proxied and cached locally from npmjs.org.
 `myNpmRegistry` (`npm-registry.nix`) configures local npm/yarn/pnpm/bun/corepack
 builds on the NixOS host to use it, and Coolify applications get matching
 build-time environment variables; the macOS workstation is configured with the

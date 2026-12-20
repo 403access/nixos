@@ -194,6 +194,10 @@
     enable = true;
     port = 4873;
     bindAddress = "100.86.218.104";
+    openid = {
+      enable = true;
+      clientId = "b37e2262-e7a7-49b2-9226-218bfd3b22de";
+    };
   };
 
   # OpenCode server in hardened Docker on the host. HTTP is published on the

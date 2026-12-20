@@ -21,16 +21,19 @@
 #     admin account (`nixos`) rather than a duplicate user; active Pocket ID
 #     users have verified emails so OIDC clients receive email_verified=true;
 #     OIDC login starts
-#     from Gitea, Coolify and Grafana redirect to the new
+#     from Gitea, Coolify, Grafana and Verdaccio redirect to the new
 #     issuer (no :8443) and Pocket ID accepts each /authorize request (valid
-#     PKCE / client configuration, landing in the /interaction flow)
+#     client configuration, landing in the /interaction flow)
 #   * the Grafana and Coolify containers can fetch discovery over HTTPS on :443
+#   * Verdaccio's Pocket ID OIDC authorize start redirects to Pocket ID and is
+#     accepted into the interaction flow
 #
 # Peer mode checks:
 #   * id.intern.olimo.me resolves to the tailnet IP
 #   * discovery over Tailscale Serve :443 works and uses the new issuer
-#   * Gitea, Coolify and Grafana OIDC login starts redirect to the new issuer
-#     (no :8443) and Pocket ID accepts each /authorize request (interaction flow)
+#   * Gitea, Coolify, Grafana and Verdaccio OIDC login starts redirect to the
+#     new issuer (no :8443) and Pocket ID accepts each /authorize request
+#     (interaction flow)
 #
 # Read-only except for starting unauthenticated /authorize attempts (no login
 # is completed and no settings are changed).
@@ -51,6 +54,7 @@ TAILNET_IP="${SSO_TAILNET_IP:-100.86.218.104}"
 GITEA_PUBLIC="${GITEA_PUBLIC:-https://gitea.intern.olimo.me}"
 COOLIFY_PUBLIC="${COOLIFY_PUBLIC:-https://coolify.intern.olimo.me}"
 GRAFANA_PUBLIC="${GRAFANA_PUBLIC:-https://grafana.intern.olimo.me}"
+VERDACCIO_PUBLIC="${VERDACCIO_PUBLIC:-https://verdaccio.intern.olimo.me}"
 CURL=(curl -sS --noproxy '*' --max-time 12)
 
 failures=0
@@ -187,6 +191,7 @@ check_peer_paths() {
   check_redirect "Gitea OIDC start" "$GITEA_PUBLIC/user/oauth2/pocket-id"
   check_redirect "Coolify OIDC start" "$COOLIFY_PUBLIC/auth/oidc/redirect"
   check_redirect "Grafana OIDC start" "$GRAFANA_PUBLIC/login/generic_oauth"
+  check_redirect "Verdaccio OIDC start" "$VERDACCIO_PUBLIC/-/oauth/authorize"
 }
 
 run_host() {
@@ -253,6 +258,7 @@ run_host() {
   check_redirect "Gitea loopback OIDC start" "http://127.0.0.1:3002/user/oauth2/pocket-id"
   check_redirect "Coolify loopback OIDC start" "http://127.0.0.1:8001/auth/oidc/redirect"
   check_redirect "Grafana loopback OIDC start" "http://127.0.0.1:3000/login/generic_oauth"
+  check_redirect "Verdaccio OIDC start" "$VERDACCIO_PUBLIC/-/oauth/authorize"
 
   gitea_discovery_url=$(python3 -c 'import json, sqlite3
 db = sqlite3.connect("/var/lib/gitea/data/gitea.db")

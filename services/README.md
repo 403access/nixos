@@ -42,7 +42,9 @@ Host-level services live outside `/var/lib/projects`:
   firewalled) and built-in SSH stays on loopback `127.0.0.1:2222`. See
   [`docs/gitea.md`](../docs/gitea.md).
 - **Verdaccio** (`myVerdaccio`, `verdaccio.nix`) is a private npm registry in
-  hardened Docker with state in `/var/lib/verdaccio`. HTTP is published on the
+  hardened Docker with state in `/var/lib/verdaccio`, Pocket ID OIDC login for
+  the web UI/npm CLI via `verdaccio-openid`, and a local htpasswd admin
+  break-glass. HTTP is published on the
   Tailscale address `100.86.218.104:4873` (canonical HTTPS:
   <https://verdaccio.intern.olimo.me/>) for Tailscale/Coolify without
   exposing it to the LAN, and its admin password is generated at
