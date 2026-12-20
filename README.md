@@ -23,7 +23,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
 - **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the Index Explorer compares UMAP/t-SNE/PCA projections, HDBSCAN clusters, ten aggregate visualisations (word cloud, 3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubbles, violins), chunk browsing and text/vector/hybrid retrieval, and Datasette offers generic SQL over a snapshot; the indexer cannot write to the pool.
 - **OCR Lab** — a CPU-first benchmark for Tesseract, OCRia, MiniCPM-OCR and Jev on the same read-only pool, with layered references, quality/quantity metrics, combination strategies, a React dashboard, a forkable visual pipeline studio with simulations/tests, Docusaurus docs and a marketing site.
-- **Host services** — Gitea runs as a native NixOS service (loopback SSH; HTTP on loopback and Tailscale with LAN firewalled); Verdaccio runs as a private npm registry in hardened Docker with HTTP on the Tailscale address for Tailscale/Coolify (LAN not exposed); OpenCode server runs in hardened Docker with its API/web UI on the Tailscale address and a workspace under `/var/lib/opencode`; Coolify runs in Docker with its dashboard on loopback, manages the host Docker daemon through a dedicated root SSH key, and receives Gitea push webhooks for deployments. See [`docs/gitea.md`](docs/gitea.md), [`docs/verdaccio.md`](docs/verdaccio.md), [`docs/opencode.md`](docs/opencode.md) and [`docs/coolify.md`](docs/coolify.md).
+- **Host services** — Gitea runs as a native NixOS service (loopback SSH; HTTP on loopback and Tailscale with LAN firewalled); Verdaccio runs as a private npm registry in hardened Docker with HTTP on the Tailscale address for Tailscale/Coolify (LAN not exposed); OpenCode server runs in hardened Docker with its API/web UI on the Tailscale address and a workspace under `/var/lib/opencode`; GlitchTip runs a Sentry-compatible error tracker in hardened Docker (web, PostgreSQL and Valkey) with HTTP on the Tailscale address, state under `/var/lib/glitchtip` and canonical HTTPS at `https://glitchtip.intern.olimo.me/`; Coolify runs in Docker with its dashboard on loopback, manages the host Docker daemon through a dedicated root SSH key, and receives Gitea push webhooks for deployments. See [`docs/gitea.md`](docs/gitea.md), [`docs/verdaccio.md`](docs/verdaccio.md), [`docs/opencode.md`](docs/opencode.md), [`docs/glitchtip.md`](docs/glitchtip.md) and [`docs/coolify.md`](docs/coolify.md).
 - **Mail relay** — an outbound-only Postfix relay on loopback, Docker subnets and the tailnet (`:587`) validates sender domains and forwards mail to `smtp.strato.de` with verified STARTTLS and SASL. The web console has a **Mail relay** dashboard with queue items, relayed/deferred/bounced/rejected events, analysis and downloadable reports; the Strato password stays in a host-local file, never in Git or the Nix store. See [`docs/mail-relay.md`](docs/mail-relay.md).
 - **Single sign-on** — Pocket ID runs natively at `https://id.intern.olimo.me/` (clean HTTPS `:443` via Tailscale Serve/Caddy and host-local + Docker hairpin NAT) with passkey login. Gitea (`https://gitea.intern.olimo.me/`), Coolify and Grafana (`https://grafana.intern.olimo.me/`) use native OIDC; ingress scenarios, PKCE details, runbook and the diagram are in [`docs/sso.md`](docs/sso.md) and [`docs/sso-ingress-scenarios.svg`](docs/sso-ingress-scenarios.svg), with integration tests in [`scripts/sso-ingress-test.sh`](scripts/sso-ingress-test.sh).
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
@@ -303,6 +303,31 @@ go in `/var/lib/opencode/env`. Connect a client with
 `OPENCODE_PASSWORD=... opencode --server http://nixos.tail8e6471.ts.net:4096`.
 See [docs/opencode.md](docs/opencode.md) for configuration, workspace layout,
 backup, upgrades and troubleshooting.
+
+## GlitchTip
+
+`myGlitchtip` runs [GlitchTip](https://glitchtip.com/) (Sentry-compatible
+error tracking) in hardened Docker on the host: a GlitchTip 7 web/task
+container, PostgreSQL 18 and Valkey 9. HTTP is published on the Tailscale
+address `100.86.218.104:8002` and the canonical HTTPS URL is
+<https://glitchtip.intern.olimo.me/> through the `olimo-me` Caddy vhost;
+binding the Tailscale address instead of `0.0.0.0` keeps it off the LAN.
+
+```nix
+myGlitchtip = {
+  enable = true;
+  port = 8002;
+  bindAddress = "100.86.218.104";
+  publicUrl = "https://glitchtip.intern.olimo.me";
+};
+```
+
+The first user can register and create the first organization; further
+self-registration is disabled. State, uploads and the generated `SECRET_KEY`
+and PostgreSQL password live under `/var/lib/glitchtip` (`secrets/` is
+root-only, and PostgreSQL/Valkey are on an internal compose network with no
+published ports or egress). See [docs/glitchtip.md](docs/glitchtip.md) for
+configuration, Sentry DSN usage, email, backup, upgrades and troubleshooting.
 
 ## Coolify
 
@@ -663,6 +688,9 @@ docs/verdaccio.md          Verdaccio: npm registry, build clients/cache, admin l
 services/templates/opencode/  OpenCode server hardened compose file
 opencode.nix               NixOS module: OpenCode server (HTTP tailnet), state /var/lib/opencode
 docs/opencode.md           OpenCode server: auth, workspace, provider keys, state, backup, upgrades
+services/templates/glitchtip/  GlitchTip hardened compose file (web + PostgreSQL + Valkey)
+glitchtip.nix              NixOS module: GlitchTip error tracking (HTTP tailnet), state /var/lib/glitchtip
+docs/glitchtip.md          GlitchTip: endpoints, config, first login, state, backup, upgrades
 pocket-id.nix              NixOS module: Pocket ID OIDC identity provider (SSO)
 docs/mail-relay.md         Outbound SMTP relay to Strato, secrets and operations
 docs/sso.md                Single sign-on design, live ingress/PKCE runbook, rollout phases and tests

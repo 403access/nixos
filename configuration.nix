@@ -76,6 +76,7 @@
       ./coolify.nix
       ./verdaccio.nix
       ./opencode.nix
+      ./glitchtip.nix
       ./pocket-id.nix
       ./gitea-coolify-bridge.nix
       ./npm-registry.nix
@@ -208,6 +209,19 @@
     enable = true;
     port = 4096;
     bindAddress = "100.86.218.104";
+  };
+
+  # GlitchTip error tracking (Sentry-compatible) in hardened Docker on the
+  # host. HTTP is published on the Tailscale address and canonical HTTPS is
+  # https://glitchtip.intern.olimo.me/ via the olimo-me Caddy vhost. State,
+  # uploads and generated secrets live in /var/lib/glitchtip. See
+  # docs/glitchtip.md.
+  myGlitchtip = {
+    enable = true;
+    port = 8002;
+    bindAddress = "100.86.218.104";
+    publicUrl = "https://glitchtip.intern.olimo.me";
+    allowedHosts = [ "nixos.tail8e6471.ts.net" ];
   };
 
   # Pocket ID identity provider (OIDC) for SSO. Loopback listener published
