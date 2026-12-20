@@ -345,8 +345,12 @@ port. None of the containers mounts the host Docker socket.
 `SECRET_KEY` and the PostgreSQL password are generated once and stored in
 `/var/lib/glitchtip/secrets/secret_key` and `postgres_password`, with generated
 `glitchtip.env`/`postgres.env` copies consumed by compose's `env_file` (all
-mode 0600, root-owned). Backups of `/var/lib/glitchtip` contain error events,
-user accounts, uploaded artifacts and these secrets; protect them accordingly.
+mode 0600, root-owned). Pocket ID OIDC login uses a client restricted to the
+Pocket ID `admins` group with PKCE; its client secret is stored root-only at
+`/var/lib/glitchtip/secrets/oidc_client_secret` (mode 0600) and passed only
+through `secrets/glitchtip.env` to seed/keep the allauth OpenID Connect
+`SocialApp` row. Backups of `/var/lib/glitchtip` contain error events, user
+accounts, uploaded artifacts and these secrets; protect them accordingly.
 `ALLOWED_HOSTS` is restricted to the `publicUrl` host, loopback and configured
 hostnames; set `myGlitchtip.allowedHosts` rather than widening it to `*`. Error
 ingestion accepts untrusted Sentry envelopes and stored events may contain
@@ -354,7 +358,11 @@ application data, so expose GlitchTip only on the tailnet and patch releases
 promptly; the containers share the host kernel and are not a KVM boundary.
 Self-registration closes after the first account
 (`ENABLE_USER_REGISTRATION=False`), and Django admin/OpenAPI/MCP/DuckDB
-features are disabled by default.
+features are disabled by default. The compose `edge` network is pinned inside
+`172.16.0.0/12` (`myGlitchtip.subnet`, default `172.31.241.0/24`) so Docker
+OIDC discovery/token traffic to Pocket ID matches the `pocket-id.nix` SSO
+hairpin NAT to Caddy instead of Coolify's Traefik listener on `:443`; keep
+that subnet private and non-overlapping with other Docker networks.
 
 ## Not a risk, but worth knowing
 
