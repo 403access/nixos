@@ -267,6 +267,28 @@ unpublishing require authentication (`$authenticated`). Tighten
 `myVerdaccio.settings.packages` to require authentication for access if the
 registry should not be readable anonymously.
 
+## Zot container registry is reachable from Tailscale and Coolify's Docker network
+
+`myZot` runs the Zot OCI registry in a hardened Docker container with HTTP
+published only on the Tailscale address (`100.86.218.104:5000`) and exposed as
+the Tailscale-only HTTPS endpoint <https://registry.intern.olimo.me/> through
+the `olimo-me` Caddy vhost. The container runs as UID/GID `10001:65533` with a
+read-only root filesystem, all capabilities dropped, `no-new-privileges`, no
+host socket and only `/var/lib/zot/storage` writable. Registry storage is
+under `/var/lib/zot/storage`; generated bootstrap passwords are root-only at
+`/var/lib/zot/secrets/admin_password` and `ci_password`, and the bcrypt
+htpasswd file is `/var/lib/zot/conf/htpasswd` (root:65533 `0640`).
+
+Push/update is authenticated (`ci` can read/create/update, `admin` can also
+delete); anonymous HTTP/API read is allowed on the tailnet for Coolify pulls.
+Docker clients (including Coolify's deployment helper) use the root-only
+`/root/.docker/config.json` CI login because Zot advertises Basic auth on
+`/v2/`. Protect `/var/lib/zot`, root's Docker config and backups. The registry
+retains 20 recent `infrastructure/**` tags, 7 days of `buildcache/**`, and 10
+recent upstream mirror tags; `myDockerCache` separately prunes unused host
+Docker images and BuildKit cache older than 7 days while keeping a 10 GB cache
+budget. See [`docs/container-registry.md`](docs/container-registry.md).
+
 ## OpenCode server HTTP is reachable from Tailscale
 
 `myOpencode` runs the OpenCode server in a hardened Docker container with its

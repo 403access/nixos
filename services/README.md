@@ -50,6 +50,14 @@ Host-level services live outside `/var/lib/projects`:
   exposing it to the LAN, and its admin password is generated at
   `/var/lib/verdaccio/secrets/admin_password`. See
   [`docs/verdaccio.md`](../docs/verdaccio.md).
+- **Zot registry** (`myZot`, `zot.nix`) is a private OCI container registry,
+  upstream Docker Hub/GHCR pull-through cache, built-image store and BuildKit
+  registry cache at <https://registry.intern.olimo.me/> (HTTP bound to
+  `100.86.218.104:5000`, Tailscale-only). State lives in `/var/lib/zot`;
+  generated seed credentials are `/var/lib/zot/secrets/admin_password` and
+  `ci_password`. `myDockerCache` (`docker-cache.nix`) runs a weekly safe prune
+  of unused Docker images and BuildKit cache. See
+  [`docs/container-registry.md`](../docs/container-registry.md).
 - **OpenCode server** (`myOpencode`, `opencode.nix`) is the OpenCode HTTP
   API and web UI in hardened Docker with state and workspace in
   `/var/lib/opencode`. HTTP is published on the Tailscale address

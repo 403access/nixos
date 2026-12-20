@@ -129,6 +129,18 @@ For a consistent backup, stop Coolify, back up `/data/coolify` and the volumes,
 then start it again. At minimum back up `/data/coolify/source/.env`,
 `/data/coolify/root-password` and a database dump.
 
+## Container registry image deployments
+
+Built application images can be pushed to the internal Zot registry and pulled
+by Coolify instead of rebuilt on the host. The `downlink` application
+(`pjfo0nidt8n8x2p0zusqhi0f`) is configured as a Docker-image application using
+`registry.intern.olimo.me/infrastructure/downlink:<git-sha>`; publish updates
+with `scripts/registry-publish-image.sh` and roll out an immutable tag with
+`scripts/coolify-deploy-image.sh`. Coolify's local deployment helper uses root's
+`/root/.docker/config.json` registry login. See
+[`container-registry.md`](container-registry.md) for the registry, pull-through
+cache, BuildKit cache and Docker maintenance timer.
+
 ## Gitea webhook deployments
 
 Coolify can receive signed Gitea push webhooks through its manual webhook
@@ -208,4 +220,4 @@ generated; changing it later does not rewrite an existing `.env`.
 | Coolify cannot reach the host over SSH | check `/root/.ssh/authorized_keys` and `docker exec coolify ssh -i /var/www/html/storage/app/ssh/keys/ssh_key@* root@host.docker.internal` |
 | Root login rejected | `sudo cat /data/coolify/root-password`; the seeder only creates the user once |
 | OIDC login says "Your sign-in provider did not verify your email address" | Pocket ID returned `email_verified: false`. In Pocket ID **Administration → Users** edit the user and click the mail button next to **Email** to **Mark as verified**, save, then retry. Enable **Emails verified by default** under **Application Configuration → Email** (or set `UI_CONFIG_DISABLED=true` plus `EMAILS_VERIFIED=true` in `pocket-id.nix`) so future email changes stay verified. |
-| Disk usage grows | inspect Docker images/volumes in the Coolify UI or `docker system df`; Coolify pulls deployment images on the host daemon |
+| Disk usage grows | inspect Docker images/volumes in the Coolify UI or `docker system df`; `myDockerCache` prunes unused images/BuildKit cache weekly (see [`container-registry.md`](container-registry.md)); Coolify pulls deployment images on the host daemon |

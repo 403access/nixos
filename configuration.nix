@@ -75,6 +75,8 @@
       ./gitea.nix
       ./coolify.nix
       ./verdaccio.nix
+      ./zot.nix
+      ./docker-cache.nix
       ./opencode.nix
       ./glitchtip.nix
       ./pocket-id.nix
@@ -199,6 +201,25 @@
       enable = true;
       clientId = "b37e2262-e7a7-49b2-9226-218bfd3b22de";
     };
+  };
+
+  # Zot OCI registry, built-image store, BuildKit cache and upstream
+  # Docker Hub/GHCR pull-through cache. HTTP is published on the Tailscale
+  # address and exposed as https://registry.intern.olimo.me/ by olimo-me.
+  # State lives in /var/lib/zot. See docs/container-registry.md.
+  myZot = {
+    enable = true;
+    port = 5000;
+    bindAddress = "100.86.218.104";
+  };
+
+  # Safely prune unused Docker images and BuildKit cache weekly while keeping
+  # active container images and a cache budget. See docs/container-registry.md.
+  myDockerCache = {
+    enable = true;
+    imageUntil = "168h";
+    buildCacheUntil = "168h";
+    buildCacheKeep = "10GB";
   };
 
   # OpenCode server in hardened Docker on the host. HTTP is published on the
