@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Read-mostly smoke test for the internal Zot container registry/Caddy vhost.
+# Read-mostly smoke test for the internal Zot container registry/Caddy vhost,
+# web UI and Pocket ID OIDC login start.
 #
 # Usage:
 #   sudo ./scripts/registry-smoke-test.sh host   # on the NixOS host as root
@@ -19,9 +20,10 @@ case "$MODE" in
     ;;
 esac
 
-REGISTRY_HOST="${REGISTRY_HOST:-registry.intern.olimo.me}"
+REGISTRY_HOST="${REGISTRY_HOST:-zot.intern.olimo.me}"
 REGISTRY_URL="https://${REGISTRY_HOST}"
 RAW_URL="http://100.86.218.104:5000"
+OIDC_ISSUER="${OIDC_ISSUER:-https://id.intern.olimo.me}"
 CURL=(curl -sS --noproxy '*' --max-time 20)
 
 failures=0
@@ -39,6 +41,17 @@ http_code() {
 
 header_value() {
   "${CURL[@]}" -D - -o /dev/null "$1" 2>/dev/null | tr -d '\r' | awk -v h="$2" 'BEGIN{want=tolower(h) ":"} tolower($0) ~ ("^" want) {sub(/^[^:]*:[ \t]*/,""); print; exit}'
+}
+
+check_oidc_start() {
+  local label="$1" url="$2" code location
+  code="$(http_code "$url")"
+  location="$(header_value "$url" location)"
+  assert_eq "$label HTTP status" "302" "$code"
+  case "$location" in
+    "${OIDC_ISSUER}/authorize"*) pass "$label redirects to Pocket ID" ;;
+    *) fail "$label expected Pocket ID authorize redirect, got '$location'" ;;
+  esac
 }
 
 run_host() {
@@ -75,9 +88,13 @@ run_host() {
   assert_eq "HTTPS /v2/ readable" "200" "$(http_code "${REGISTRY_URL}/v2/")"
   assert_eq "HTTPS /v2/ authenticated" "200" "$("${CURL[@]}" -u "admin:${admin_password}" -o /dev/null -w '%{http_code}' "${REGISTRY_URL}/v2/" 2>/dev/null || true)"
   assert_eq "HTTPS /v2/ registry header" "registry/2.0" "$(header_value "${REGISTRY_URL}/v2/" "Docker-Distribution-Api-Version")"
+  assert_eq "HTTPS UI login page" "200" "$(http_code "${REGISTRY_URL}/login")"
+  check_oidc_start "HTTPS OIDC login" "${REGISTRY_URL}/zot/auth/login?provider=oidc&callback_ui=/"
 
   assert_eq "Zot config present" "1" "$(test -s /var/lib/zot/conf/config.json && echo 1 || echo 0)"
   assert_eq "Zot htpasswd present" "1" "$(test -s /var/lib/zot/conf/htpasswd && echo 1 || echo 0)"
+  assert_eq "Zot OIDC credentials present" "1" "$(test -s /var/lib/zot/conf/openid-credentials.json && echo 1 || echo 0)"
+  assert_eq "Zot session keys present" "1" "$(test -s /var/lib/zot/conf/session-keys.json && echo 1 || echo 0)"
 
   if [ "${PULL_TEST:-0}" = "1" ]; then
     if docker pull "${REGISTRY_HOST}/docker.io/library/hello-world:latest" >/dev/null 2>&1; then
@@ -96,6 +113,8 @@ run_peer() {
   assert_eq "peer HTTPS /v2/ readable" "200" "$code"
   header="$(header_value "${REGISTRY_URL}/v2/" "Docker-Distribution-Api-Version")"
   assert_eq "peer HTTPS /v2/ registry header" "registry/2.0" "$header"
+  assert_eq "peer HTTPS UI login page" "200" "$(http_code "${REGISTRY_URL}/login")"
+  check_oidc_start "peer HTTPS OIDC login" "${REGISTRY_URL}/zot/auth/login?provider=oidc&callback_ui=/"
   pass "peer mode checks complete"
 }
 

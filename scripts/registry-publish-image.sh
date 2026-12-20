@@ -4,13 +4,13 @@
 # remote BuildKit registry cache.
 #
 # Usage:
-#   REGISTRY=registry.intern.olimo.me \
+#   REGISTRY=zot.intern.olimo.me \
 #   IMAGE_PATH=infrastructure/downlink \
 #   IMAGE_TAG=$(git rev-parse --short HEAD) \
 #   scripts/registry-publish-image.sh [CONTEXT] [-- extra docker build args...]
 #
 # Environment:
-#   REGISTRY             Registry host (default registry.intern.olimo.me)
+#   REGISTRY             Registry host (default zot.intern.olimo.me)
 #   IMAGE_PATH           Repository path in the registry, e.g. infrastructure/downlink
 #   IMAGE_TAG            Immutable tag, usually git commit SHA (default: git HEAD SHA)
 #   IMAGE_EXTRA_TAG      Optional convenience tag pushed alongside IMAGE_TAG (e.g. main)
@@ -29,7 +29,7 @@
 #   registry cache.
 set -euo pipefail
 
-REGISTRY="${REGISTRY:-registry.intern.olimo.me}"
+REGISTRY="${REGISTRY:-zot.intern.olimo.me}"
 if [ -z "${IMAGE_PATH:-}" ]; then
   echo "Set IMAGE_PATH, for example infrastructure/downlink" >&2
   exit 2

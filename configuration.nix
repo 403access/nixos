@@ -205,12 +205,18 @@
 
   # Zot OCI registry, built-image store, BuildKit cache and upstream
   # Docker Hub/GHCR pull-through cache. HTTP is published on the Tailscale
-  # address and exposed as https://registry.intern.olimo.me/ by olimo-me.
-  # State lives in /var/lib/zot. See docs/container-registry.md.
+  # address and exposed as https://zot.intern.olimo.me/ by olimo-me. Browser
+  # login uses Pocket ID OIDC; local htpasswd users remain for CI/break-glass.
+  # State lives in /var/lib/zot. See docs/container-registry.md and docs/sso.md.
   myZot = {
     enable = true;
     port = 5000;
     bindAddress = "100.86.218.104";
+    publicUrl = "https://zot.intern.olimo.me";
+    openid = {
+      enable = true;
+      clientId = "898357da-9fc6-49da-a67e-083588551530";
+    };
   };
 
   # Safely prune unused Docker images and BuildKit cache weekly while keeping

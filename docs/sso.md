@@ -2,7 +2,7 @@
 
 Status: **Phases 1 and 2 are deployed live on the host.** Pocket ID runs at
 **https://id.intern.olimo.me/** (standard HTTPS port 443, clean issuer) and
-serves Gitea, Coolify and Grafana over native OIDC. Host-local and Docker
+serves Gitea, Coolify, Grafana, Verdaccio and Zot over native OIDC. Host-local and Docker
 players reach the public URL through hairpin NAT rules redirecting
 `100.86.218.104:443` to Caddy on `:8443`. The first admin account
 (`admin`, `pocket-id.intern@olimo.me`) and passkeys are registered and in the
@@ -227,12 +227,13 @@ Run both modes after any ingress/auth change:
 
 ```bash
 # On the host (root): units, NAT chains/jumps, firewall, Caddy bind, loopback
-# and host-hairpin discovery, loopback OIDC redirects, Gitea/Coolify/Grafana
-# config, and container discovery over :443.
+# and host-hairpin discovery, loopback OIDC redirects, Gitea/Coolify/Grafana/
+# Verdaccio/Zot config, and container discovery over :443.
 sudo /etc/nixos/scripts/sso-ingress-test.sh host
 
 # From a tailnet peer (no root): DNS to tailnet IP, discovery via Tailscale
-# Serve :443, and public OIDC login redirects from Gitea/Coolify/Grafana.
+# Serve :443, and public OIDC login redirects from Gitea/Coolify/Grafana/
+# Verdaccio/Zot.
 ./scripts/sso-ingress-test.sh peer
 ```
 
@@ -245,8 +246,8 @@ The script checks that:
 - `nixos-fw` allows Docker subnets to `8443` and Caddy listens on wildcard
   `:8443`;
 - host and container discovery over `:443` succeeds with a valid certificate;
-- Gitea, Coolify and Grafana redirect starts use the new issuer with no
-  `:8443`, and Gitea/Coolify/Grafana issuer configs match;
+- Gitea, Coolify, Grafana, Verdaccio and Zot redirect starts use the new issuer
+  with no `:8443`, and Gitea/Coolify/Grafana/Zot issuer configs match;
 - each app's `/authorize` request is accepted by Pocket ID and lands in the
   `/interaction` flow instead of bouncing back with `error=invalid_request`.
 
@@ -272,6 +273,7 @@ enabled except where a client does not support it yet):
 | **Coolify** | `https://coolify.intern.olimo.me/auth/oidc/callback` | Caddy `olimo-me` vhost `coolify.intern.olimo.me` → `127.0.0.1:8001`; Coolify `oauth_settings` provider `oidc`: enabled, `base_url=https://id.intern.olimo.me`, explicit redirect URI, scopes `openid email profile`, PKCE, verified email required, `allow_registration=false`, `auto_join_root_team=false`, label `Pocket ID`; local root admin remains break-glass |
 | **Grafana** | `https://grafana.intern.olimo.me/login/generic_oauth` | Caddy `olimo-me` vhost `grafana.intern.olimo.me` → `127.0.0.1:3000`; `myTankIndex.grafanaOidc` enabled with `issuerUrl=https://id.intern.olimo.me`, `publicUrl=https://grafana.intern.olimo.me/`, `tailscaleServe.enable=false`; client ID/secret files under `/var/lib/projects/tank-index/secrets/pocket_id_client_id` (and `_secret`); `GF_AUTH_GENERIC_OAUTH_USE_PKCE=true`; JWKS validation enabled; role path `contains(groups[*], 'admins') && 'Admin' || 'Viewer'`; local admin remains break-glass |
 | **Verdaccio** | `https://verdaccio.intern.olimo.me/-/oauth/callback` and `https://verdaccio.intern.olimo.me/-/oauth/callback/authn` | Caddy `olimo-me` vhost `verdaccio.intern.olimo.me` → `100.86.218.104:4873`; `myVerdaccio.openid` enabled with `verdaccio-openid@0.21.1` (pinned Nix build mounted read-only), `provider-host=https://id.intern.olimo.me`, scopes `openid email profile groups`, groups claim `groups`, `authorized-groups = ["admins"]`, `username-claim=email`, `keep-passwd-login=true`, file state store under `/var/lib/verdaccio/storage/openid`; client ID in `configuration.nix` (`b37e2262-e7a7-49b2-9226-218bfd3b22de`) and secret in `/var/lib/verdaccio/secrets/oidc_client_secret`; Pocket ID client has `pkce_enabled=0` because the plugin does not send `code_challenge`; local htpasswd admin remains break-glass |
+| **Zot** | `https://zot.intern.olimo.me/zot/auth/callback/oidc` | Caddy `olimo-me` vhost `zot.intern.olimo.me` → `100.86.218.104:5000`; `myZot.openid` enabled with `externalUrl=https://zot.intern.olimo.me`, client ID in `configuration.nix` (`898357da-9fc6-49da-a67e-083588551530`) and secret at `/var/lib/zot/secrets/oidc_client_secret`; issuer `https://id.intern.olimo.me`, scopes `openid email profile groups`, claim mapping `email`→username and `groups`→groups, Pocket ID `admins` group granted full Zot policy; Pocket ID client has `pkce_enabled=0` because Zot sends a confidential client secret and only enables PKCE without one; persistent session keys at `/var/lib/zot/conf/session-keys.json`; Zot web UI enabled via `search`+`ui` extensions; local htpasswd `admin`/`ci` remain break-glass/automation |
 | **Coolify-deployed apps** | per app | Native OIDC where supported; previews use forward-auth or a shared callback in Phase 3 |
 
 Verified from the Mac and host after switching to clean `:443`:
@@ -289,7 +291,13 @@ Verified from the Mac and host after switching to clean `:443`:
   with callback `https://verdaccio.intern.olimo.me/-/oauth/callback` (and CLI
   `/callback/authn`), accepted by Pocket ID into the interaction flow; the web
   UI shows the **Sign in with Pocket ID** button alongside local password login.
-- Grafana, Coolify and Verdaccio login pages show the **Pocket ID** button.
+- Zot `GET /zot/auth/login?provider=oidc&callback_ui=/` → `302` to
+  `https://id.intern.olimo.me/authorize?...` with callback
+  `https://zot.intern.olimo.me/zot/auth/callback/oidc`, accepted by Pocket ID
+  into the interaction flow; `GET https://zot.intern.olimo.me/login` serves the
+  Zot web UI and the local htpasswd admin remains as break-glass.
+- Grafana, Coolify and Verdaccio login pages show the **Pocket ID** button, and
+  Zot's web UI signs in through Pocket ID.
 - Coolify and Grafana containers fetch Pocket ID discovery over HTTPS on
   `:443` through the hairpin rules.
 - `sudo /etc/nixos/scripts/sso-ingress-test.sh host` and
@@ -322,7 +330,8 @@ Verified from the Mac and host after switching to clean `:443`:
 - **Break-glass**: keep local admin passwords for Gitea (`/var/lib/gitea/secrets/admin_password`),
   Coolify (`/data/coolify/root-password`), Grafana
   (`/var/lib/projects/tank-index/secrets/grafana_admin_password`), Verdaccio
-  (`/var/lib/verdaccio/secrets/admin_password`) and nixos-control.
+  (`/var/lib/verdaccio/secrets/admin_password`), Zot
+  (`/var/lib/zot/secrets/admin_password`, `ci`) and nixos-control.
 - **Verified email claim (`email_verified`):** Coolify requires
   `email_verified: true` from the OIDC provider, both for its
   `require_email_verified` setting and when linking an OIDC identity to an

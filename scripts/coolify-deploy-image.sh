@@ -9,7 +9,7 @@
 # Environment:
 #   COOLIFY_API_URL    Coolify API base (default https://coolify.intern.olimo.me/api/v1)
 #   COOLIFY_API_TOKEN  Coolify API token with read/write/deploy abilities
-#   IMAGE_NAME         Optional full image name to set (e.g. registry.intern.olimo.me/infrastructure/downlink)
+#   IMAGE_NAME         Optional full image name to set (e.g. zot.intern.olimo.me/infrastructure/downlink)
 set -euo pipefail
 
 if [ "$#" -lt 2 ]; then

@@ -134,7 +134,7 @@ then start it again. At minimum back up `/data/coolify/source/.env`,
 Built application images can be pushed to the internal Zot registry and pulled
 by Coolify instead of rebuilt on the host. The `downlink` application
 (`pjfo0nidt8n8x2p0zusqhi0f`) is configured as a Docker-image application using
-`registry.intern.olimo.me/infrastructure/downlink:<git-sha>`; publish updates
+`zot.intern.olimo.me/infrastructure/downlink:<git-sha>`; publish updates
 with `scripts/registry-publish-image.sh` and roll out an immutable tag with
 `scripts/coolify-deploy-image.sh`. Coolify's local deployment helper uses root's
 `/root/.docker/config.json` registry login. See
