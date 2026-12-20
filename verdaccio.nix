@@ -1,4 +1,6 @@
 # Verdaccio private npm registry on the host (in Docker, not a VM).
+# Canonical HTTPS URL on the tailnet: https://verdaccio.intern.olimo.me/
+# (Caddy olimo-me vhost proxying to the raw Tailscale/loopback HTTP backend).
 #
 # HTTP is published on bindAddress. Docker-published ports bypass the NixOS
 # INPUT firewall, so configuration.nix binds the Tailscale address (and not

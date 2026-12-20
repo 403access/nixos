@@ -10,16 +10,18 @@ runs the pinned `verdaccio/verdaccio` image with a hardened compose file from
 
 | Service | Address |
 | --- | --- |
-| Web UI / npm registry (Tailscale) | <http://nixos.tail8e6471.ts.net:4873/> (tailnet only) |
-| Published host address | `100.86.218.104:4873` (Tailscale interface) |
+| Web UI / npm registry (Tailscale HTTPS, canonical) | <https://verdaccio.intern.olimo.me/> (tailnet only) |
+| Published host address (HTTP backend) | `100.86.218.104:4873` (Tailscale interface) |
 | Container port | `4873` |
 
-The HTTP listener is published on the host's Tailscale address
-(`100.86.218.104:4873`) so Tailscale clients and Coolify's `coolify` Docker
-network (`172.22.0.0/16`) can reach the registry. Docker-published ports
+`https://verdaccio.intern.olimo.me/` is the canonical registry URL served by
+the `olimo-me` Caddy vhost on the Tailscale-only `*.intern.olimo.me` namespace;
+it proxies to the host's Tailscale backend address (`100.86.218.104:4873`).
+The raw HTTP listener is published there so Tailscale clients and Coolify's
+`coolify` Docker network (`172.22.0.0/16`) can reach the registry. Docker-published ports
 bypass the NixOS INPUT firewall, so binding the Tailscale address instead of
 `0.0.0.0` is what keeps port `4873` unreachable from the LAN. From another
-machine either use the Tailscale URL or tunnel the port:
+machine either use the canonical HTTPS URL or tunnel the raw HTTP port:
 
 ```bash
 ssh -N -L 4873:100.86.218.104:4873 nixos@192.168.178.5
@@ -62,10 +64,10 @@ The bootstrap admin account is seeded into the htpasswd file on first start:
 sudo cat /var/lib/verdaccio/secrets/admin_password
 ```
 
-Use it to log in at <http://nixos.tail8e6471.ts.net:4873/> or with npm:
+Use it to log in at <https://verdaccio.intern.olimo.me/> or with npm:
 
 ```bash
-npm login --registry http://nixos.tail8e6471.ts.net:4873/ --auth-type=legacy
+npm login --registry https://verdaccio.intern.olimo.me/ --auth-type=legacy
 ```
 
 Verdaccio 7 accepts Basic auth on the login endpoint (`basicLogin: true` in
@@ -79,15 +81,15 @@ The seeded admin is the only user because registration is disabled.
 ## Using the registry
 
 ```bash
-npm config set registry http://nixos.tail8e6471.ts.net:4873/
-npm whoami --registry http://nixos.tail8e6471.ts.net:4873/
+npm config set registry https://verdaccio.intern.olimo.me/
+npm whoami --registry https://verdaccio.intern.olimo.me/
 npm publish
 ```
 
 To point a single project at the registry, add a `.npmrc`:
 
 ```ini
-registry=http://nixos.tail8e6471.ts.net:4873/
+registry=https://verdaccio.intern.olimo.me/
 ```
 
 Packages not published privately are proxied to and cached from npmjs.org.
@@ -101,13 +103,13 @@ environment variables (build-time and runtime) so npm, pnpm, Yarn, Bun and
 Corepack in Docker builds use Verdaccio:
 
 ```text
-NPM_CONFIG_REGISTRY=http://100.86.218.104:4873/
-npm_config_registry=http://100.86.218.104:4873/
-YARN_REGISTRY=http://100.86.218.104:4873/
-YARN_NPM_REGISTRY_SERVER=http://100.86.218.104:4873/
-PNPM_CONFIG_REGISTRY=http://100.86.218.104:4873/
-COREPACK_NPM_REGISTRY=http://100.86.218.104:4873
-BUN_CONFIG_REGISTRY=http://100.86.218.104:4873/
+NPM_CONFIG_REGISTRY=https://verdaccio.intern.olimo.me/
+npm_config_registry=https://verdaccio.intern.olimo.me/
+YARN_REGISTRY=https://verdaccio.intern.olimo.me/
+YARN_NPM_REGISTRY_SERVER=https://verdaccio.intern.olimo.me/
+PNPM_CONFIG_REGISTRY=https://verdaccio.intern.olimo.me/
+COREPACK_NPM_REGISTRY=https://verdaccio.intern.olimo.me
+BUN_CONFIG_REGISTRY=https://verdaccio.intern.olimo.me/
 ```
 
 Coolify injects build-time variables into Dockerfile builds as build ARGs
@@ -124,15 +126,15 @@ containers have a separate resolver from the host.
 `COREPACK_NPM_REGISTRY` and `BUN_CONFIG_REGISTRY` in NixOS session variables,
 and writes matching `~/.npmrc`, `~/.yarnrc`, `~/.yarnrc.yml` and
 `~/.bunfig.toml` files for `root` and `nixos`. The configured registry URL is
-`http://nixos.tail8e6471.ts.net:4873/`.
+`https://verdaccio.intern.olimo.me/`.
 
 **macOS local builds.** The workstation's `~/.npmrc`, `~/.yarnrc`,
 `~/.yarnrc.yml`, `~/.bunfig.toml` and `~/.zshenv` are configured with the same
-Verdaccio URL (`http://nixos.tail8e6471.ts.net:4873/`). This relies on the Mac
+Verdaccio URL (`https://verdaccio.intern.olimo.me/`). This relies on the Mac
 being connected to Tailscale.
 
 Local Docker builds on a machine do not inherit the host's npm configuration:
-pass `--build-arg NPM_CONFIG_REGISTRY=http://nixos.tail8e6471.ts.net:4873/`
+pass `--build-arg NPM_CONFIG_REGISTRY=https://verdaccio.intern.olimo.me/`
 (or declare an `ARG` in the Dockerfile) or use Coolify, which injects the
 build-time variables automatically.
 
@@ -203,5 +205,5 @@ recreate the container. Package storage and users stay under
 | Container exits immediately | `docker compose -f /var/lib/verdaccio/compose.yaml logs verdaccio`; verify `/var/lib/verdaccio/storage` is owned by `10001:65533` |
 | Login rejected | `sudo cat /var/lib/verdaccio/secrets/admin_password`; check `/var/lib/verdaccio/storage/htpasswd` exists and is readable |
 | Registration rejected | expected: `max_users: -1` disables self-registration; the bootstrap admin is the only user |
-| Cannot publish | confirm you ran `npm login --registry http://nixos.tail8e6471.ts.net:4873/`; publish requires an authenticated user |
+| Cannot publish | confirm you ran `npm login --registry https://verdaccio.intern.olimo.me/`; publish requires an authenticated user |
 | Tailscale clients cannot connect | check `ss -ltn | grep 4873` shows the Tailscale address (`100.86.218.104:4873`) and that `myVerdaccio.bindAddress` is set to it |
