@@ -316,6 +316,39 @@ protect them accordingly. The container shares the host kernel, so it is a
 convenience boundary for trusted code, not the KVM isolation used by
 `mySandbox`.
 
+## GlitchTip HTTP is reachable from Tailscale
+
+`myGlitchtip` runs GlitchTip, PostgreSQL and Valkey in hardened Docker
+containers with the HTTP port published only on the Tailscale address
+(`100.86.218.104:8002`), with the canonical Tailscale-only HTTPS URL
+<https://glitchtip.intern.olimo.me/> through the `olimo-me` Caddy vhost.
+Docker-published ports bypass the NixOS INPUT firewall, so binding the
+Tailscale interface address rather than `0.0.0.0` is what keeps GlitchTip off
+the LAN; no host port is opened in the firewall. All three containers use
+read-only root filesystems, drop all capabilities and set
+`no-new-privileges`. The `web` container runs as UID/GID `5000:5000` (the
+image's `app` user) with only `/var/lib/glitchtip/uploads` writable (source
+maps, debug files and symbolication caches). PostgreSQL runs as `999:999` with
+`/var/lib/glitchtip/postgres` writable, and Valkey runs as `999:1000` with
+tmpfs-only cache/session storage. PostgreSQL and Valkey are attached only to
+the internal `backend` compose network, so they have no egress and no
+published ports; only `web` also joins the `edge` bridge for its published
+port. None of the containers mounts the host Docker socket.
+
+`SECRET_KEY` and the PostgreSQL password are generated once and stored in
+`/var/lib/glitchtip/secrets/secret_key` and `postgres_password`, with generated
+`glitchtip.env`/`postgres.env` copies consumed by compose's `env_file` (all
+mode 0600, root-owned). Backups of `/var/lib/glitchtip` contain error events,
+user accounts, uploaded artifacts and these secrets; protect them accordingly.
+`ALLOWED_HOSTS` is restricted to the `publicUrl` host, loopback and configured
+hostnames; set `myGlitchtip.allowedHosts` rather than widening it to `*`. Error
+ingestion accepts untrusted Sentry envelopes and stored events may contain
+application data, so expose GlitchTip only on the tailnet and patch releases
+promptly; the containers share the host kernel and are not a KVM boundary.
+Self-registration closes after the first account
+(`ENABLE_USER_REGISTRATION=False`), and Django admin/OpenAPI/MCP/DuckDB
+features are disabled by default.
+
 ## Not a risk, but worth knowing
 
 - `/etc/nixos` is **not** a git checkout. Pulling the GitHub repo into
