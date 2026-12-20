@@ -59,8 +59,11 @@ jobs:
       - name: Documentation references
         run: |
           grep -q 'docs/container-registry.md' README.md
+          grep -q 'zot.intern.olimo.me' README.md
           grep -q 'scripts/registry-publish-image.sh' docs/container-registry.md
           grep -q 'scripts/docker-cache-maintenance.sh' docs/container-registry.md
+          grep -q 'Pocket ID OIDC' docs/container-registry.md
+          grep -q 'myZot.openid' README.md
           test -x scripts/registry-publish-image.sh
           test -x scripts/coolify-deploy-image.sh
           test -x scripts/docker-cache-maintenance.sh

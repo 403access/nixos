@@ -4,10 +4,12 @@
 # HTTP is published on bindAddress (the Tailscale address on the live host) so
 # Tailscale clients, CI runners and Coolify's Docker network can reach it, while
 # the LAN cannot. The canonical HTTPS endpoint is the olimo-me Caddy vhost
-# https://registry.intern.olimo.me/.
+# https://zot.intern.olimo.me/. Browsers sign in to the Zot web UI through
+# Pocket ID OIDC; htpasswd users remain for CI and break-glass operations.
 #
 # State lives under /var/lib/zot (OCI storage under storage/, config under
-# conf/, generated passwords under secrets/). See docs/container-registry.md.
+# conf/, generated passwords/secrets under secrets/). See
+# docs/container-registry.md and docs/sso.md.
 { config, lib, pkgs, ... }:
 
 let
@@ -18,6 +20,8 @@ let
   secretDir = "${stateDir}/secrets";
   configFile = "${confDir}/config.json";
   syncCredentialsFile = "${confDir}/sync-credentials.json";
+  sessionKeysFile = "${confDir}/session-keys.json";
+  openidCredentialsFile = "${confDir}/openid-credentials.json";
   htpasswdFile = "${confDir}/htpasswd";
   adminPasswordFile = "${secretDir}/admin_password";
   ciPasswordFile = "${secretDir}/ci_password";
@@ -27,21 +31,42 @@ let
     + "--project-directory ${stateDir} -f ${stateDir}/compose.yaml";
 
   zotSettings = lib.recursiveUpdate cfg.settings {
-    http.auth.htpasswd.path = "/etc/zot/htpasswd";
-    http.accessControl.repositories = {
-      "**" = {
-        anonymousPolicy = [ "read" ];
-        policies = [
-          {
-            users = [ cfg.adminUser ];
+    http = {
+      externalUrl = cfg.publicUrl;
+      auth = {
+        htpasswd.path = "/etc/zot/htpasswd";
+        sessionKeysFile = "/etc/zot/session-keys.json";
+      } // lib.optionalAttrs cfg.openid.enable {
+        apikey = true;
+        openid.providers.oidc = {
+          name = "Pocket ID";
+          issuer = cfg.openid.issuer;
+          credentialsFile = "/etc/zot/openid-credentials.json";
+          scopes = [ "openid" "email" "profile" "groups" ];
+          claimMapping = {
+            username = "email";
+            groups = "groups";
+          };
+        };
+      };
+      accessControl.repositories = {
+        "**" = {
+          anonymousPolicy = [ "read" ];
+          policies = [
+            {
+              users = [ cfg.adminUser ];
+              actions = [ "read" "create" "update" "delete" ];
+            }
+            {
+              users = [ cfg.ciUser ];
+              actions = [ "read" "create" "update" ];
+            }
+          ] ++ lib.optional cfg.openid.enable {
+            groups = [ cfg.openid.adminGroup ];
             actions = [ "read" "create" "update" "delete" ];
-          }
-          {
-            users = [ cfg.ciUser ];
-            actions = [ "read" "create" "update" ];
-          }
-        ];
-        defaultPolicy = [ "read" ];
+          };
+          defaultPolicy = [ "read" ];
+        };
       };
     };
     extensions.sync.credentialsFile = "/etc/zot/sync-credentials.json";
@@ -62,6 +87,29 @@ let
     ${pkgs.coreutils}/bin/install -m 0644 "${composeTemplate}" "${stateDir}/compose.yaml"
     ${pkgs.coreutils}/bin/install -m 0640 -o root -g 65533 "${configJson}" "${configFile}"
     ${pkgs.coreutils}/bin/install -m 0640 -o root -g 65533 "${syncCredentialsJson}" "${syncCredentialsFile}"
+
+    # Persist browser session signing/encryption keys across restarts.
+    if [ ! -s "${sessionKeysFile}" ]; then
+      hash_key="$(${pkgs.openssl}/bin/openssl rand -hex 32)"
+      encrypt_key="$(${pkgs.openssl}/bin/openssl rand -hex 16)"
+      (umask 027; ${pkgs.coreutils}/bin/printf '{"hashKey":"%s","encryptKey":"%s"}\n' "$hash_key" "$encrypt_key" > "${sessionKeysFile}")
+    fi
+    ${pkgs.coreutils}/bin/chown root:65533 "${sessionKeysFile}"
+    ${pkgs.coreutils}/bin/chmod 0640 "${sessionKeysFile}"
+
+    ${lib.optionalString cfg.openid.enable ''
+      if [ ! -s "${cfg.openid.clientSecretFile}" ]; then
+        echo "Zot OpenID is enabled but ${cfg.openid.clientSecretFile} is missing." >&2
+        exit 1
+      fi
+      openid_secret="$(${pkgs.coreutils}/bin/cat "${cfg.openid.clientSecretFile}")"
+      (umask 027; ${pkgs.jq}/bin/jq -n \
+        --arg clientid "${cfg.openid.clientId}" \
+        --arg clientsecret "$openid_secret" \
+        '{clientid: $clientid, clientsecret: $clientsecret}' > "${openidCredentialsFile}")
+      ${pkgs.coreutils}/bin/chown root:65533 "${openidCredentialsFile}"
+      ${pkgs.coreutils}/bin/chmod 0640 "${openidCredentialsFile}"
+    ''}
 
     if [ ! -s "${adminPasswordFile}" ]; then
       (umask 077; ${pkgs.openssl}/bin/openssl rand -base64 32 \
@@ -115,6 +163,16 @@ in
       '';
     };
 
+    publicUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "https://zot.intern.olimo.me";
+      description = ''
+        Canonical external HTTPS URL of the registry, without a trailing slash.
+        Written to Zot's http.externalUrl so OIDC redirect URIs and callback
+        validation use the Caddy vhost origin.
+      '';
+    };
+
     image = lib.mkOption {
       type = lib.types.str;
       default = "ghcr.io/project-zot/zot-linux-amd64:v2.1.24";
@@ -131,6 +189,42 @@ in
       type = lib.types.str;
       default = "ci";
       description = "CI registry push user (seeded from secrets/ci_password).";
+    };
+
+    openid = {
+      enable = lib.mkEnableOption "Pocket ID OIDC login for the Zot web UI";
+
+      issuer = lib.mkOption {
+        type = lib.types.str;
+        default = "https://id.intern.olimo.me";
+        description = "Pocket ID issuer URL (without a trailing slash).";
+      };
+
+      clientId = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        description = "Pocket ID OIDC client ID for Zot.";
+      };
+
+      clientSecretFile = lib.mkOption {
+        type = lib.types.str;
+        default = "${secretDir}/oidc_client_secret";
+        description = ''
+          Root-only file containing the Pocket ID OIDC client secret. The start
+          script combines it with clientId into the container-readable
+          credentials file; the secret is never written into the world-readable
+          Nix store.
+        '';
+      };
+
+      adminGroup = lib.mkOption {
+        type = lib.types.str;
+        default = "admins";
+        description = ''
+          Pocket ID group claim value granted full read/create/update/delete
+          access in Zot. Unauthenticated tailnet clients retain read access.
+        '';
+      };
     };
 
     syncCredentials = lib.mkOption {
@@ -189,34 +283,38 @@ in
           auth.failDelay = 5;
         };
         log.level = "info";
-        extensions.sync = {
-          enable = true;
-          registries = [
-            {
-              urls = [ "https://index.docker.io" ];
-              onDemand = true;
-              tlsVerify = true;
-              manifestCheckInterval = "1h";
-              content = [
-                {
-                  prefix = "**";
-                  destination = "/docker.io";
-                }
-              ];
-            }
-            {
-              urls = [ "https://ghcr.io" ];
-              onDemand = true;
-              tlsVerify = true;
-              manifestCheckInterval = "1h";
-              content = [
-                {
-                  prefix = "**";
-                  destination = "/ghcr.io";
-                }
-              ];
-            }
-          ];
+        extensions = {
+          search.enable = true;
+          ui.enable = true;
+          sync = {
+            enable = true;
+            registries = [
+              {
+                urls = [ "https://index.docker.io" ];
+                onDemand = true;
+                tlsVerify = true;
+                manifestCheckInterval = "1h";
+                content = [
+                  {
+                    prefix = "**";
+                    destination = "/docker.io";
+                  }
+                ];
+              }
+              {
+                urls = [ "https://ghcr.io" ];
+                onDemand = true;
+                tlsVerify = true;
+                manifestCheckInterval = "1h";
+                content = [
+                  {
+                    prefix = "**";
+                    destination = "/ghcr.io";
+                  }
+                ];
+              }
+            ];
+          };
         };
       };
       description = ''
@@ -228,6 +326,17 @@ in
 
   config = lib.mkIf cfg.enable {
     virtualisation.docker.enable = lib.mkDefault true;
+
+    assertions = [
+      {
+        assertion = !(lib.hasSuffix "/" cfg.publicUrl);
+        message = "myZot.publicUrl must not have a trailing slash.";
+      }
+      {
+        assertion = !cfg.openid.enable || cfg.openid.clientId != "";
+        message = "myZot.openid.clientId is required when OpenID login is enabled.";
+      }
+    ];
 
     systemd.services.zot = {
       description = "Zot OCI registry and image cache (Docker)";
