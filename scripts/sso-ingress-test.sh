@@ -18,7 +18,9 @@
 #     https://id.intern.olimo.me and all endpoints under that issuer
 #   * Gitea auth source, Coolify oauth_settings and Grafana env point at the new
 #     issuer; Gitea's Pocket ID external identity is linked to the existing
-#     admin account (`nixos`) rather than a duplicate user; OIDC login starts
+#     admin account (`nixos`) rather than a duplicate user; active Pocket ID
+#     users have verified emails so OIDC clients receive email_verified=true;
+#     OIDC login starts
 #     from Gitea, Coolify and Grafana redirect to the new
 #     issuer (no :8443) and Pocket ID accepts each /authorize request (valid
 #     PKCE / client configuration, landing in the /interaction flow)
@@ -265,6 +267,13 @@ q = "select u.name, u.is_admin from external_login_user e join login_source s on
 row = db.execute(q, ("pocket-id", "pocket-id")).fetchone()
 print(f"{row[0]}:{row[1]}" if row else "")' 2>/dev/null || true)
   assert_eq "Gitea Pocket ID identity linked to admin account" "nixos:1" "$gitea_link"
+
+  local pocket_id_unverified
+  pocket_id_unverified=$(python3 -c 'import sqlite3
+db = sqlite3.connect("file:/var/lib/pocket-id/data/pocket-id.db?mode=ro", uri=True)
+row = db.execute("select group_concat(username, \",\") from users where disabled = 0 and email is not null and length(email) > 0 and email_verified = 0").fetchone()
+print(row[0] or "")' 2>/dev/null || true)
+  assert_eq "Pocket ID active users have verified emails" "" "$pocket_id_unverified"
 
   coolify_url=$(docker exec coolify-db psql -U coolify -d coolify -tAc \
     "select base_url from oauth_settings where provider = 'oidc';" 2>/dev/null | tr -d '[:space:]' || true)

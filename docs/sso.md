@@ -105,9 +105,15 @@ used as an app/issuer origin.
 - Pocket ID environment: `APP_URL=https://id.intern.olimo.me`,
   `HOST=127.0.0.1`, `PORT=1411`, `ENCRYPTION_KEY_FILE=...`,
   `TRUST_PROXY=true`, `ANALYTICS_DISABLED=true`,
-  `VERSION_CHECK_DISABLED=true`, `ALLOW_USER_SIGNUPS=disabled`,
-  `EMAILS_VERIFIED=true`, `ALLOW_INSECURE_CALLBACK_URLS=false` (pinned
-  explicitly because Pocket ID 2.x still defaults it to true).
+  `VERSION_CHECK_DISABLED=true`, `UI_CONFIG_DISABLED=true`,
+  `ALLOW_USER_SIGNUPS=disabled`, `EMAILS_VERIFIED=true`,
+  `ALLOW_INSECURE_CALLBACK_URLS=false` (pinned explicitly because Pocket ID
+  2.x still defaults it to true). `UI_CONFIG_DISABLED=true` is required for
+  `EMAILS_VERIFIED=true` and the other application-level settings to be read
+  from the environment instead of Pocket ID's database-stored app config.
+  `EMAILS_VERIFIED=true` only sets the default for new users and email
+  changes; existing accounts still need their email marked verified in the
+  Pocket ID admin UI.
 - The temporary `STATIC_API_KEY_FILE` used to provision the three OIDC clients
   through the admin API was removed and the `staticApiKey` option disabled
   after provisioning. The synthetic API user is excluded from user counts, so
@@ -288,10 +294,16 @@ Verified from the Mac and host after switching to clean `:443`:
 
 1. In Pocket ID open **https://id.intern.olimo.me/setup**, create the admin
    account and first passkey; add a second passkey immediately.
-2. Add your Pocket ID user to the **admins** group
+2. Mark the user's email verified: **Administration → Users**, edit the user,
+   and toggle the mail button next to **Email** until it shows as verified
+   (green / **Mark as unverified**). Optionally also enable **Emails verified by
+   default** under **Application Configuration → Email** when UI config is
+   enabled. Without this, Pocket ID emits `email_verified: false` and OIDC
+   clients that require verified emails, such as Coolify, reject sign-in.
+3. Add your Pocket ID user to the **admins** group
    (Administration → Groups → `admins`). This grants Gitea admin and Grafana
    Admin through group claims.
-3. Sign in to each app through its Pocket ID button:
+4. Sign in to each app through its Pocket ID button:
    - Gitea: auto-registration creates your OIDC user; keep local `nixos` as
      break-glass.
    - Coolify: `allow_registration=false`, so the Pocket ID email must match
@@ -306,6 +318,20 @@ Verified from the Mac and host after switching to clean `:443`:
   Coolify (`/data/coolify/root-password`), Grafana
   (`/var/lib/projects/tank-index/secrets/grafana_admin_password`) and
   nixos-control.
+- **Verified email claim (`email_verified`):** Coolify requires
+  `email_verified: true` from the OIDC provider, both for its
+  `require_email_verified` setting and when linking an OIDC identity to an
+  existing account by email. Pocket ID only returns `true` when the user's
+  email is marked verified (`users.email_verified` in
+  `/var/lib/pocket-id/data/pocket-id.db`); `EMAILS_VERIFIED=true` is a default
+  for new/changed emails and does not retroactively verify existing users, and
+  Pocket ID ignores that env var unless `UI_CONFIG_DISABLED=true`. If Coolify
+  fails with **"Your sign-in provider did not verify your email address.
+  Verify it with the provider and try again."**, open Pocket ID
+  **Administration → Users**, edit the admin user, toggle the mail button next
+  to **Email** to **Mark as verified**, save, then retry the Coolify login
+  (also enable **Emails verified by default** under **Application
+  Configuration → Email** if UI config is enabled).
 - **Callback URLs** are independent of the issuer origin; moving the issuer
   between `:8443` and `:443` only changes issuer/discovery settings.
 - **PKCE per client:** Pocket ID can require PKCE (`pkce_enabled=1`). Gitea
@@ -441,7 +467,8 @@ Status legend: `[x]` done in repo/live, `[ ]` pending.
       `nixos` (duplicate auto-created user removed).
 - [ ] Verify interactive OIDC logins in Coolify and Grafana (admin emails
       already mapped to `pocket-id.intern@olimo.me`; local break-glass
-      credentials retained).
+      credentials retained). Mark the Pocket ID user's email verified first so
+      the `email_verified` claim is `true` for Coolify.
 - [ ] Verify local break-glass fallback credentials still work where needed.
 
 ### Phase 3 — forward-auth
