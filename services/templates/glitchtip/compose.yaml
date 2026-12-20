@@ -110,3 +110,9 @@ networks:
     internal: true
   edge:
     driver: bridge
+    ipam:
+      config:
+        # Keep the edge subnet inside 172.16.0.0/12 so the SSO hairpin NAT in
+        # pocket-id.nix redirects Docker-originated https://id.intern.olimo.me
+        # traffic to Caddy on :8443 instead of Coolify's Traefik on :443.
+        - subnet: ${GLITCHTIP_SUBNET:-172.31.241.0/24}

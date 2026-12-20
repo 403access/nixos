@@ -65,7 +65,8 @@ Host-level services live outside `/var/lib/projects`:
   generated at `/var/lib/opencode/secrets/server_password`. See
   [`docs/opencode.md`](../docs/opencode.md).
 - **GlitchTip** (`myGlitchtip`, `glitchtip.nix`) is a Sentry-compatible error
-  tracker in hardened Docker (web + PostgreSQL + Valkey) with state in
+  tracker in hardened Docker (web + PostgreSQL + Valkey) with Pocket ID OIDC
+  login and state in
   `/var/lib/glitchtip`. HTTP is published on the Tailscale address
   `100.86.218.104:8002` (canonical HTTPS:
   <https://glitchtip.intern.olimo.me/>) without exposing it to the LAN;

@@ -3,9 +3,10 @@
 `myGlitchtip` runs [GlitchTip](https://glitchtip.com/) (Sentry-compatible
 error tracking) in hardened Docker on the host: one GlitchTip 7 web/task
 container, PostgreSQL 18 and Valkey 9. It is defined in `glitchtip.nix` and
-enabled in `configuration.nix`. GlitchTip is not packaged in nixpkgs, so the
-module runs the pinned upstream images with a hardened compose file from
-`services/templates/glitchtip/`.
+enabled in `configuration.nix`. The login page signs in through Pocket ID
+(OIDC, restricted to the `admins` group). GlitchTip is not packaged in
+nixpkgs, so the module runs the pinned upstream images with a hardened compose
+file from `services/templates/glitchtip/`.
 
 ## Endpoints
 
@@ -50,10 +51,17 @@ myGlitchtip = {
   bindAddress = "100.86.218.104";      # Tailscale address; LAN not exposed
   publicUrl = "https://glitchtip.intern.olimo.me";
   # allowedHosts = [ "nixos.tail8e6471.ts.net" ];
+  # subnet = "172.31.241.0/24";       # must stay inside 172.16.0.0/12 for SSO hairpin NAT
   # emailUrl = "smtp://100.86.218.104:587";
   # defaultFromEmail = "glitchtip@olimo.me";
   # image = "docker.io/glitchtip/glitchtip:7.0.1";
   # extraEnvironment.GLITCHTIP_RETENTION_DAYS = "30";
+  openid = {
+    enable = true;
+    clientId = "82b32d04-1840-400b-b939-dcee825e2757";
+    # providerHost = "https://id.intern.olimo.me";
+    # clientSecretFile = "/var/lib/glitchtip/secrets/oidc_client_secret";
+  };
 };
 ```
 
@@ -84,11 +92,12 @@ that service; state stays under `/var/lib/glitchtip`.
 ## First login and Sentry DSN
 
 Open <https://glitchtip.intern.olimo.me/> (or the raw tailnet address) and
-create the first account. Because `ENABLE_USER_REGISTRATION=False` still allows
-the first user to register, the bootstrap account succeeds and later public
-sign-ups are disabled. The first organization creation is also allowed; after
-that only superusers can create more organizations unless
-`ENABLE_ORGANIZATION_CREATION` is enabled.
+click **Pocket ID** to sign in with a passkey. The Pocket ID client only allows
+members of the `admins` group. Because this is the first user on the instance,
+the first Pocket ID login can create the GlitchTip account even though
+`ENABLE_USER_REGISTRATION=False`; later public sign-ups are disabled. The first
+organization creation is also allowed; after that only superusers can create
+more organizations unless `ENABLE_ORGANIZATION_CREATION` is enabled.
 
 In the UI create an organization and project, then copy the project DSN:
 
@@ -103,6 +112,40 @@ The Django admin is available at `/admin/` only if `ENABLE_ADMIN=True` is set
 through `extraEnvironment` (create a superuser with
 `docker compose exec web ./manage.py createsuperuser`).
 
+## Pocket ID single sign-on
+
+GlitchTip uses its native OpenID Connect social login with a Pocket ID client
+from <https://id.intern.olimo.me/>:
+
+| Setting | Value |
+| --- | --- |
+| Pocket ID client name | `GlitchTip` |
+| Client ID | `82b32d04-1840-400b-b939-dcee825e2757` |
+| Callback URL | `https://glitchtip.intern.olimo.me/accounts/oidc/pocket-id/login/callback/` |
+| PKCE | enabled (`S256`), GlitchTip sends `code_challenge` |
+| Allowed group | `admins` (group-restricted client) |
+| Provider id / login button | `pocket-id` / `Pocket ID` |
+
+The Pocket ID client secret is stored only on the host at
+`/var/lib/glitchtip/secrets/oidc_client_secret` (root:root, mode `0600`) and is
+passed to the container through the root-only generated
+`secrets/glitchtip.env`. On every start the module runs an idempotent
+`SocialApp.objects.update_or_create(...)` inside the web container to keep the
+allauth `openid_connect` provider row (`provider_id=pocket-id`, PKCE enabled)
+in sync with `myGlitchtip.openid`.
+
+The `edge` network is pinned to `172.31.241.0/24` via
+`myGlitchtip.subnet` (override with `GLITCHTIP_SUBNET`/`myGlitchtip.subnet` if
+it overlaps another Docker network). That keeps Docker-originated discovery
+and token requests to `https://id.intern.olimo.me` inside
+`172.16.0.0/12`, where the `pocket-id.nix` SSO hairpin NAT redirects them to
+Caddy on `:8443` instead of hitting Coolify's Traefik listener on `:443`.
+
+If the Pocket ID client is recreated or its secret rotates, write the new
+secret to `/var/lib/glitchtip/secrets/oidc_client_secret` (root, `0600`),
+update `myGlitchtip.openid.clientId` if the client ID changed, and restart
+`glitchtip.service`. The service start script reseeds the SocialApp row.
+
 ## How it runs
 
 `glitchtip.service` is a oneshot systemd unit that runs the module's start
@@ -114,8 +157,12 @@ script and then starts the compose stack. On every start it:
 2. Installs `compose.yaml` from `services/templates/glitchtip/`.
 3. Generates `SECRET_KEY` and the PostgreSQL password once if missing and
    writes the root-only `secrets/postgres.env` and `secrets/glitchtip.env`
-   files consumed by compose (`env_file`).
-4. Starts the hardened `glitchtip` stack: PostgreSQL, Valkey and web.
+   files consumed by compose (`env_file`). When `myGlitchtip.openid.enable` is
+   on, the Pocket ID client secret is read from
+   `secrets/oidc_client_secret` into that env file.
+4. Starts the hardened `glitchtip` stack: PostgreSQL, Valkey and web. With
+   OpenID enabled it waits for health and then seeds the Pocket ID SocialApp
+   row before returning.
 
 The `web` container runs as UID/GID `5000:5000` (the image's `app` user),
 `read_only: true`, all capabilities dropped, `no-new-privileges`, a pids limit,
@@ -147,6 +194,7 @@ running manual compose commands.
   uploads/               source maps, debug files and symbolication caches (owned by 5000:5000)
   secrets/secret_key     generated Django SECRET_KEY (root, 0600)
   secrets/postgres_password  generated database password (root, 0600)
+  secrets/oidc_client_secret Pocket ID OIDC client secret (root, 0600)
   secrets/glitchtip.env  generated GlitchTip env file (root, 0600)
   secrets/postgres.env   generated PostgreSQL env file (root, 0600)
 ```
@@ -161,10 +209,12 @@ sudo systemctl start glitchtip
 ```
 
 The archive contains error events, user accounts, uploaded artifacts and the
-secrets/passwords; protect it accordingly. Back up `secrets/` with the
-database: deleting the password or secret key while the PostgreSQL data
-directory still exists breaks authentication and signs users out. Valkey only
-holds cache, sessions and queued tasks, so it is not backed up.
+secrets/passwords (including the Pocket ID OIDC client secret); protect it
+accordingly. Back up `secrets/` with the database: deleting the password or
+secret key while the PostgreSQL data directory still exists breaks
+authentication and signs users out, and deleting `oidc_client_secret` prevents
+the service from starting while OpenID is enabled. Valkey only holds cache,
+sessions and queued tasks, so it is not backed up.
 
 ## Operations
 
@@ -217,6 +267,9 @@ sudo systemctl start glitchtip
 | Web container unhealthy or exits | `docker compose -f /var/lib/glitchtip/compose.yaml logs web`; verify `/var/lib/glitchtip/secrets/glitchtip.env` exists and PostgreSQL is healthy |
 | `400 Bad Request` / `DisallowedHost` | add the hostname used to `myGlitchtip.allowedHosts` (or fix `publicUrl`) and restart the service |
 | `CSRF verification failed` behind Caddy | `publicUrl` must match the external origin (`https://glitchtip.intern.olimo.me`); Caddy forwards `X-Forwarded-Proto: https` |
+| Pocket ID button missing on login page | check `/api/settings/` contains `socialApps` with `provider: "pocket-id"`; `journalctl -u glitchtip -n 100` and `docker compose -f /var/lib/glitchtip/compose.yaml logs web` |
+| Pocket ID sign-in fails with TLS/self-signed or `TRAEFIK DEFAULT CERT` | the edge subnet fell outside `172.16.0.0/12`; check `myGlitchtip.subnet` / `GLITCHTIP_SUBNET` (default `172.31.241.0/24`) and `docker network inspect glitchtip_edge` |
+| OpenID service start fails | ensure `/var/lib/glitchtip/secrets/oidc_client_secret` exists (root, `0600`) and matches the Pocket ID client secret |
 | Registration rejected | self-registration closes after the first account; temporarily set `extraEnvironment.ENABLE_USER_REGISTRATION = "True"` or invite users from an organization |
 | Database authentication fails | `/var/lib/glitchtip/postgres` must be owned by `999:999` and `/var/lib/glitchtip/secrets/postgres.env` must match the password set on first init; do not delete `secrets/` while `postgres/` exists |
 | `out of shared memory` / lock errors | keep `max_locks_per_transaction=512` in the compose command and make sure the Postgres container was recreated |
