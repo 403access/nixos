@@ -75,6 +75,130 @@ https://zot.intern.olimo.me/
   `docker.io/**` and `ghcr.io/**` keep the 10 most recently pulled tags. The GC
   runs periodically inside Zot so storage does not grow without bound.
 
+### What Zot caches (OCI content and layers)
+
+Zot caches **OCI content by digest: manifests, configs and individual layer
+blobs** — not one flattened “resulting image” file.
+
+For the pull-through mirrors (`docker.io/**`, `ghcr.io/**`):
+
+- On the first `docker pull`, Zot fetches and stores the **manifest/index** from
+  Docker Hub or GHCR.
+- As the client requests them, Zot fetches and caches the **config blob** and
+  **layer blobs** in `/var/lib/zot/storage`.
+- Caching is lazy/on-demand: it stores what is requested, not every tag,
+  architecture or layer from upstream proactively.
+- Multi-arch images cache the index and the platform-specific manifest/layers
+  actually pulled; other architectures may not be cached until requested.
+- Layers are content-addressed and deduplicated via `storage.dedupe = true`, so
+  identical layers shared across images/tags are stored once (hardlinked across
+  repository paths) and reused.
+- Blobs are kept in the upstream OCI format (compressed layer tar blobs), not
+  recompressed or flattened.
+
+For **built images** pushed under `infrastructure/**`, `docker buildx --push`
+uploads the full manifest/config/layer set, and Zot stores those layer blobs
+under the same content-addressed storage. For the **BuildKit cache** under
+`buildcache/**`, BuildKit pushes cache layer/result blobs as OCI artifacts, and
+Zot stores and deduplicates them like any other registry content.
+
+Retention and GC operate at the manifest/tag level (`keepTags`,
+`deleteUntagged`, etc.). Shared layer blobs remain as long as any retained
+manifest references them; once nothing retained references a blob, GC can
+remove it. Upstream cache layers can always be re-fetched from the upstream
+registry, while pruned `infrastructure/**` tags would need to be rebuilt or
+re-pushed.
+
+### Inspecting cached layers
+
+#### Zot web UI
+
+Open <https://zot.intern.olimo.me/> and sign in with Pocket ID. Use **Explore /
+Search** to open a repository and tag (for example `infrastructure/downlink`,
+`buildcache/infrastructure-downlink` or `docker.io/library/hello-world`); the
+image detail shows the manifest, config and layer digests/sizes.
+
+#### Registry API
+
+Anonymous read works on the tailnet.
+
+```bash
+# Repositories currently stored
+curl -fsS https://zot.intern.olimo.me/v2/_catalog | jq
+
+# Tags for one repository
+curl -fsS https://zot.intern.olimo.me/v2/infrastructure/downlink/tags/list | jq
+
+# Manifest and layer list for a tag
+ACCEPT='application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json'
+curl -fsS -H "Accept: $ACCEPT" \
+  https://zot.intern.olimo.me/v2/infrastructure/downlink/manifests/24f4d8b0eabb |
+  jq '{
+    mediaType,
+    config,
+    layers: ((.layers // []) | map({mediaType, size, digest})),
+    manifests: ((.manifests // []) | map({digest, platform}))
+  }'
+```
+
+If the response is a multi-arch index, fetch one platform manifest using its
+digest from `.manifests[]`:
+
+```bash
+curl -fsS -H "Accept: $ACCEPT" \
+  "https://zot.intern.olimo.me/v2/infrastructure/downlink/manifests/<platform-manifest-digest>" |
+  jq '.layers[] | {mediaType, size, digest}'
+```
+
+Each entry in `layers[]` is a cached (or on-demand-fetchable) compressed layer
+blob identified by `sha256:...`; `config` is the small image config JSON, not a
+layer. Buildx/Skopeo/crane clients can also inspect the raw manifest:
+
+```bash
+docker buildx imagetools inspect --raw \
+  zot.intern.olimo.me/infrastructure/downlink:24f4d8b0eabb | jq
+```
+
+#### Host filesystem
+
+On the NixOS host, Zot stores OCI content under `/var/lib/zot/storage`:
+
+```bash
+sudo ls -la /var/lib/zot/storage
+
+sudo find /var/lib/zot/storage -maxdepth 4 -type d
+
+# List blobs with logical size and hardlink count:
+# %s = logical size, %n = link count
+sudo find /var/lib/zot/storage -path '*/blobs/sha256/*' -type f \
+  -printf '%s\t%n\t%p\n' | sort -nr | head -30
+
+# Actual disk usage, accounting for dedupe/hardlinks
+sudo du -sh /var/lib/zot/storage /var/lib/zot/storage/*
+```
+
+The filesystem contains all OCI blobs — manifests, configs and layers — under
+paths like `/var/lib/zot/storage/<repo>/blobs/sha256/<digest>`. The filesystem
+alone does not label which digest is a layer; use the manifest API above to map
+`layers[].digest` to the corresponding file.
+
+Because `storage.dedupe = true`, shared layers across repositories are
+hardlinked: a layer used by both `infrastructure/downlink` and
+`buildcache/infrastructure-downlink` appears as two paths but is one inode with
+link count `2` (for example layer digest
+`16ad01fcb899fc71c504e8903f205fe33dbc44d187e12658dc7ef83375f5e9cb`). That is
+why logical blob sizes can exceed `du` disk usage. Inspect an individual blob:
+
+```bash
+sudo stat -c '%i %h %s %n' \
+  /var/lib/zot/storage/infrastructure/downlink/blobs/sha256/16ad01fcb899fc71c504e8903f205fe33dbc44d187e12658dc7ef83375f5e9cb \
+  /var/lib/zot/storage/buildcache/infrastructure-downlink/blobs/sha256/16ad01fcb899fc71c504e8903f205fe33dbc44d187e12658dc7ef83375f5e9cb
+```
+
+On the live host at rollout time, `/var/lib/zot/storage` held 39 blob files
+with roughly 170 MiB of logical blob size but about 86 MB of actual disk usage
+because shared layers were deduplicated.
+
 ## Phase 1: Zot registry and pull-through cache
 
 Defined in `zot.nix` with hardened compose template

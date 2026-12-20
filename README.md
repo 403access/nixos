@@ -293,7 +293,17 @@ the OIDC client secret is root-only at `/var/lib/zot/secrets/oidc_client_secret`
 `myDockerCache` (`docker-cache.nix`) runs a weekly safe prune of unused Docker
 images and BuildKit cache. See
 [docs/container-registry.md](docs/container-registry.md) for the research,
-migration, rollback and operations runbook.
+migration, rollback and operations runbook, including how Zot caches and how to
+inspect OCI layers.
+
+## Docker management UI (Portainer) evaluation
+
+Portainer was evaluated for ad-hoc Docker container, image, volume and Compose
+management but is intentionally **not adopted**: Coolify, declarative NixOS
+service definitions and the NixOS Control dashboard already cover the host's
+needs, while a root-equivalent Docker UI would add another control plane,
+drift risk and security surface. See [docs/portainer.md](docs/portainer.md) for
+the benefits, trade-offs, revisit criteria and guardrails if it is reconsidered.
 
 ## OpenCode server
 
@@ -716,7 +726,8 @@ scripts/registry-publish-image.sh  Build/push app images to Zot with BuildKit re
 scripts/coolify-deploy-image.sh    Update image-based Coolify app tag and trigger deploy
 scripts/docker-cache-maintenance.sh  Safe Docker image/BuildKit cache prune (dry-run default)
 scripts/registry-smoke-test.sh      Zot/Caddy registry smoke test (host + tailnet peer modes)
-docs/container-registry.md  Zot OCI registry, pull-through cache, built images, BuildKit cache, Docker hygiene
+docs/container-registry.md  Zot OCI registry, pull-through cache, built images, BuildKit cache, layer inspection, Docker hygiene
+docs/portainer.md          Portainer evaluation: benefits, trade-offs, decision (not adopted)
 services/templates/opencode/  OpenCode server hardened compose file
 opencode.nix               NixOS module: OpenCode server (HTTP tailnet), state /var/lib/opencode
 docs/opencode.md           OpenCode server: auth, workspace, provider keys, state, backup, upgrades
