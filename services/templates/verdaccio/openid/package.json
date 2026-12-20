@@ -1,0 +1,31 @@
+{
+  "name": "verdaccio-openid",
+  "version": "0.21.1",
+  "description": "A UI for OIDC authentication for Verdaccio, a fork of verdaccio-github-oauth-ui",
+  "license": "MIT",
+  "main": "./dist/server/index.js",
+  "module": "./dist/server/index.mjs",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@isaacs/ttlcache": "^2.1.5",
+    "@verdaccio/auth": "^8.1.8",
+    "@verdaccio/config": "^8.4.1",
+    "@verdaccio/core": "^8.4.1",
+    "@verdaccio/url": "^13.1.8",
+    "body-parser": "^2.4.0",
+    "cookie": "^1.1.1",
+    "debug": "^4.4.3",
+    "dotenv": "^18.0.10",
+    "ms": "^2.1.3",
+    "open": "^11.0.4",
+    "openid-client": "^6.9.1",
+    "picocolors": "^1.1.1",
+    "serve-static": "^2.2.1",
+    "stable-hash": "^0.0.6",
+    "undici": "^7.30.2",
+    "yup": "^1.7.1",
+    "node-persist": "^4.0.4"
+  }
+}
