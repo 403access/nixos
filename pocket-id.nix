@@ -115,6 +115,10 @@ in
         ANALYTICS_DISABLED = true;
         # Private IdP: only admins create users. Treat addresses as verified so
         # OIDC clients such as Coolify can trust the email claim.
+        # Application-level settings (including EMAILS_VERIFIED) are only read
+        # from the environment when UI config is disabled; otherwise Pocket ID
+        # uses the database-stored app config and ignores these env vars.
+        UI_CONFIG_DISABLED = "true";
         ALLOW_USER_SIGNUPS = "disabled";
         EMAILS_VERIFIED = "true";
         VERSION_CHECK_DISABLED = "true";

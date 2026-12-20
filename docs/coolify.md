@@ -78,8 +78,11 @@ in `oauth_settings` (provider `oidc`): enabled,
 `base_url=https://id.intern.olimo.me`, callback
 `https://coolify.intern.olimo.me/auth/oidc/callback`, scopes
 `openid email profile`, PKCE, verified email required,
-`allow_registration=false`, `auto_join_root_team=false`. See
-[`sso.md`](sso.md) for client registration, tests and troubleshooting.
+`allow_registration=false`, `auto_join_root_team=false`. Coolify accepts the
+login only when Pocket ID returns `email_verified: true` for the user (mark
+the user's email verified in Pocket ID **Administration → Users**, using the
+mail button next to **Email**). See [`sso.md`](sso.md) for client
+registration, tests and troubleshooting.
 
 ## How it runs
 
@@ -204,4 +207,5 @@ generated; changing it later does not rewrite an existing `.env`.
 | Server validation says OS not supported | upstream `Server::validateOS()` does not list NixOS; the pre-seeded `localhost` server is already marked reachable/usable and deployments work. Avoid re-running the upstream OS validation flow. |
 | Coolify cannot reach the host over SSH | check `/root/.ssh/authorized_keys` and `docker exec coolify ssh -i /var/www/html/storage/app/ssh/keys/ssh_key@* root@host.docker.internal` |
 | Root login rejected | `sudo cat /data/coolify/root-password`; the seeder only creates the user once |
+| OIDC login says "Your sign-in provider did not verify your email address" | Pocket ID returned `email_verified: false`. In Pocket ID **Administration → Users** edit the user and click the mail button next to **Email** to **Mark as verified**, save, then retry. Enable **Emails verified by default** under **Application Configuration → Email** (or set `UI_CONFIG_DISABLED=true` plus `EMAILS_VERIFIED=true` in `pocket-id.nix`) so future email changes stay verified. |
 | Disk usage grows | inspect Docker images/volumes in the Coolify UI or `docker system df`; Coolify pulls deployment images on the host daemon |
