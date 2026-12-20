@@ -1,0 +1,67 @@
+name: Container registry
+
+on:
+  push:
+    paths:
+      - 'zot.nix'
+      - 'docker-cache.nix'
+      - 'services/templates/zot/**'
+      - 'scripts/registry-publish-image.sh'
+      - 'scripts/coolify-deploy-image.sh'
+      - 'scripts/docker-cache-maintenance.sh'
+      - 'scripts/registry-smoke-test.sh'
+      - 'docs/container-registry.md'
+      - '.github/workflows/container-registry.yml'
+  pull_request:
+    paths:
+      - 'zot.nix'
+      - 'docker-cache.nix'
+      - 'services/templates/zot/**'
+      - 'scripts/registry-publish-image.sh'
+      - 'scripts/coolify-deploy-image.sh'
+      - 'scripts/docker-cache-maintenance.sh'
+      - 'scripts/registry-smoke-test.sh'
+      - 'docs/container-registry.md'
+      - '.github/workflows/container-registry.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: Shell and documentation checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          bash -n scripts/registry-publish-image.sh
+          bash -n scripts/coolify-deploy-image.sh
+          bash -n scripts/docker-cache-maintenance.sh
+          bash -n scripts/registry-smoke-test.sh
+
+      - name: Script argument handling
+        run: |
+          set +e
+          scripts/registry-publish-image.sh >/dev/null 2>&1
+          test "$?" -eq 2
+          scripts/coolify-deploy-image.sh >/dev/null 2>&1
+          test "$?" -eq 2
+          scripts/docker-cache-maintenance.sh bad-mode >/dev/null 2>&1
+          test "$?" -eq 2
+          scripts/registry-smoke-test.sh bad-mode >/dev/null 2>&1
+          test "$?" -eq 2
+          set -e
+
+      - name: Documentation references
+        run: |
+          grep -q 'docs/container-registry.md' README.md
+          grep -q 'scripts/registry-publish-image.sh' docs/container-registry.md
+          grep -q 'scripts/docker-cache-maintenance.sh' docs/container-registry.md
+          test -x scripts/registry-publish-image.sh
+          test -x scripts/coolify-deploy-image.sh
+          test -x scripts/docker-cache-maintenance.sh
+          test -x scripts/registry-smoke-test.sh

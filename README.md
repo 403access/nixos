@@ -23,7 +23,7 @@ An iPhone app and a matching web console for monitoring and managing a NixOS mac
 - **Storage** — ZFS pool usage and health, `zpool status`, datasets, filesystem usage, and a read-only file explorer that opens beside the list.
 - **Tank file index** — a read-only Docker indexer scans every path on `/mnt/tank`, extracts text from documents/PDFs/Office/archives/images (OCR), builds local multilingual embeddings and exposes hybrid search plus an MCP server for LLMs. Grafana shows file, extraction, embedding and coverage progress by folder/extension, skip reasons and optimization signals; the Index Explorer compares UMAP/t-SNE/PCA projections, HDBSCAN clusters, ten aggregate visualisations (word cloud, 3D network, treemap, sunburst, heatmap, Sankey, radial bars, density map, bubbles, violins), chunk browsing and text/vector/hybrid retrieval, and Datasette offers generic SQL over a snapshot; the indexer cannot write to the pool.
 - **OCR Lab** — a CPU-first benchmark for Tesseract, OCRia, MiniCPM-OCR and Jev on the same read-only pool, with layered references, quality/quantity metrics, combination strategies, a React dashboard, a forkable visual pipeline studio with simulations/tests, Docusaurus docs and a marketing site.
-- **Host services** — Gitea runs as a native NixOS service (loopback SSH; HTTP on loopback and Tailscale with LAN firewalled); Verdaccio runs as a private npm registry in hardened Docker with HTTP on the Tailscale address for Tailscale/Coolify (LAN not exposed); OpenCode server runs in hardened Docker with its API/web UI on the Tailscale address and a workspace under `/var/lib/opencode`; Coolify runs in Docker with its dashboard on loopback, manages the host Docker daemon through a dedicated root SSH key, and receives Gitea push webhooks for deployments. See [`docs/gitea.md`](docs/gitea.md), [`docs/verdaccio.md`](docs/verdaccio.md), [`docs/opencode.md`](docs/opencode.md) and [`docs/coolify.md`](docs/coolify.md).
+- **Host services** — Gitea runs as a native NixOS service (loopback SSH; HTTP on loopback and Tailscale with LAN firewalled); Verdaccio runs as a private npm registry in hardened Docker with HTTP on the Tailscale address for Tailscale/Coolify (LAN not exposed); Zot runs a private OCI container registry with Docker Hub/GHCR pull-through cache, built-image storage and BuildKit cache at `https://registry.intern.olimo.me/`; OpenCode server runs in hardened Docker with its API/web UI on the Tailscale address and a workspace under `/var/lib/opencode`; Coolify runs in Docker with its dashboard on loopback, manages the host Docker daemon through a dedicated root SSH key, and receives Gitea push webhooks for deployments. See [`docs/gitea.md`](docs/gitea.md), [`docs/verdaccio.md`](docs/verdaccio.md), [`docs/container-registry.md`](docs/container-registry.md), [`docs/opencode.md`](docs/opencode.md) and [`docs/coolify.md`](docs/coolify.md).
 - **Mail relay** — an outbound-only Postfix relay on loopback, Docker subnets and the tailnet (`:587`) validates sender domains and forwards mail to `smtp.strato.de` with verified STARTTLS and SASL. The web console has a **Mail relay** dashboard with queue items, relayed/deferred/bounced/rejected events, analysis and downloadable reports; the Strato password stays in a host-local file, never in Git or the Nix store. See [`docs/mail-relay.md`](docs/mail-relay.md).
 - **Single sign-on** — Pocket ID runs natively at `https://id.intern.olimo.me/` (clean HTTPS `:443` via Tailscale Serve/Caddy and host-local + Docker hairpin NAT) with passkey login. Gitea (`https://gitea.intern.olimo.me/`), Coolify and Grafana (`https://grafana.intern.olimo.me/`) use native OIDC; ingress scenarios, PKCE details, runbook and the diagram are in [`docs/sso.md`](docs/sso.md) and [`docs/sso-ingress-scenarios.svg`](docs/sso-ingress-scenarios.svg), with integration tests in [`scripts/sso-ingress-test.sh`](scripts/sso-ingress-test.sh).
 - **System** — NixOS generations with package-level configuration diffs, `nixos-rebuild switch/boot/test` with live job output and cancellation, reboot, and shutdown.
@@ -277,6 +277,20 @@ builds on the NixOS host to use it, and Coolify applications get matching
 build-time environment variables; the macOS workstation is configured with the
 same registry URL. See [docs/verdaccio.md](docs/verdaccio.md) for build
 configuration, npm usage, backup, upgrades and troubleshooting.
+
+## Zot container registry and Docker cache
+
+`myZot` (`zot.nix`) runs a private OCI registry and pull-through cache at
+<https://registry.intern.olimo.me/> (Tailscale-only via `olimo-me`), caching
+Docker Hub and GHCR images on demand, storing built `infrastructure/**` images,
+and hosting BuildKit remote cache under `buildcache/**`. State lives in
+`/var/lib/zot` with generated `admin`/`ci` htpasswd credentials and 20-tag/
+7-day cache retention. `scripts/registry-publish-image.sh` builds/pushes images
+with registry cache, `scripts/coolify-deploy-image.sh` updates image-based
+Coolify apps, and `myDockerCache` (`docker-cache.nix`) runs a weekly safe prune
+of unused Docker images and BuildKit cache. See
+[docs/container-registry.md](docs/container-registry.md) for the research,
+migration, rollback and operations runbook.
 
 ## OpenCode server
 
@@ -660,6 +674,14 @@ services/templates/verdaccio/  Verdaccio hardened npm registry compose file
 verdaccio.nix              NixOS module: Verdaccio npm registry (HTTP tailnet/Coolify), state /var/lib/verdaccio
 npm-registry.nix           Route local npm/yarn/pnpm/bun/corepack builds through Verdaccio
 docs/verdaccio.md          Verdaccio: npm registry, build clients/cache, admin login, state, backup, upgrades
+services/templates/zot/    Zot hardened OCI registry/cache compose template
+zot.nix                    NixOS module: Zot registry, image store, pull-through cache, BuildKit cache
+docker-cache.nix           NixOS module: weekly safe Docker image/BuildKit cache maintenance timer
+scripts/registry-publish-image.sh  Build/push app images to Zot with BuildKit registry cache
+scripts/coolify-deploy-image.sh    Update image-based Coolify app tag and trigger deploy
+scripts/docker-cache-maintenance.sh  Safe Docker image/BuildKit cache prune (dry-run default)
+scripts/registry-smoke-test.sh      Zot/Caddy registry smoke test (host + tailnet peer modes)
+docs/container-registry.md  Zot OCI registry, pull-through cache, built images, BuildKit cache, Docker hygiene
 services/templates/opencode/  OpenCode server hardened compose file
 opencode.nix               NixOS module: OpenCode server (HTTP tailnet), state /var/lib/opencode
 docs/opencode.md           OpenCode server: auth, workspace, provider keys, state, backup, upgrades
