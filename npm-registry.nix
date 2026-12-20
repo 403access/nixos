@@ -13,7 +13,7 @@ in
 
     registryUrl = lib.mkOption {
       type = lib.types.str;
-      default = "http://nixos.tail8e6471.ts.net:4873/";
+      default = "https://verdaccio.intern.olimo.me/";
       description = ''
         Registry URL written into session environment variables and the
         npm/yarn/pnpm/bun configuration files of the selected users.

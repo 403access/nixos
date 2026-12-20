@@ -240,8 +240,10 @@ READMEs if private names must not be visible on the tailnet.
 ## Verdaccio HTTP is reachable from Tailscale and Coolify's Docker network
 
 `myVerdaccio` runs Verdaccio in a hardened Docker container with its HTTP
-port published only on the Tailscale address (`100.86.218.104:4873`) so
-Tailscale clients (`http://nixos.tail8e6471.ts.net:4873/`) and Coolify's
+port published only on the Tailscale address (`100.86.218.104:4873`), with
+the canonical Tailscale-only HTTPS URL <https://verdaccio.intern.olimo.me/>
+through the `olimo-me` Caddy vhost. Tailscale clients
+(`http://nixos.tail8e6471.ts.net:4873/`) and Coolify's
 deployment containers on the `coolify` Docker network (`172.22.0.0/16`) can
 use the private npm registry. Docker-published ports bypass the NixOS INPUT
 firewall, so binding the Tailscale interface address rather than `0.0.0.0`

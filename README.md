@@ -247,9 +247,10 @@ for login, profiles, categories, operations, backup and troubleshooting.
 `myVerdaccio` runs [Verdaccio](https://verdaccio.org/) as a private npm
 registry in hardened Docker on the host. HTTP is published on the Tailscale
 address `100.86.218.104:4873` so Tailscale clients
-(`http://nixos.tail8e6471.ts.net:4873/`) and Coolify's Docker network can
-reach it; Docker-published ports bypass the NixOS INPUT firewall, so binding
-the Tailscale address (not `0.0.0.0`) keeps the LAN blocked.
+(`https://verdaccio.intern.olimo.me/` via the `olimo-me` Caddy vhost, or the
+raw backend `http://nixos.tail8e6471.ts.net:4873/`) and Coolify's Docker
+network can reach it; Docker-published ports bypass the NixOS INPUT firewall,
+so binding the Tailscale address (not `0.0.0.0`) keeps the LAN blocked.
 
 ```nix
 myVerdaccio = {

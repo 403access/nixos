@@ -43,7 +43,8 @@ Host-level services live outside `/var/lib/projects`:
   [`docs/gitea.md`](../docs/gitea.md).
 - **Verdaccio** (`myVerdaccio`, `verdaccio.nix`) is a private npm registry in
   hardened Docker with state in `/var/lib/verdaccio`. HTTP is published on the
-  Tailscale address `100.86.218.104:4873` for Tailscale/Coolify without
+  Tailscale address `100.86.218.104:4873` (canonical HTTPS:
+  <https://verdaccio.intern.olimo.me/>) for Tailscale/Coolify without
   exposing it to the LAN, and its admin password is generated at
   `/var/lib/verdaccio/secrets/admin_password`. See
   [`docs/verdaccio.md`](../docs/verdaccio.md).
