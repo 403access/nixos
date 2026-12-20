@@ -364,6 +364,17 @@ OIDC discovery/token traffic to Pocket ID matches the `pocket-id.nix` SSO
 hairpin NAT to Caddy instead of Coolify's Traefik listener on `:443`; keep
 that subnet private and non-overlapping with other Docker networks.
 
+`myGlitchtipCoolifySync` runs as root from a systemd timer every minute and
+reads `/var/lib/glitchtip-coolify-sync/env` (mode 0600, root-owned). That file
+holds a Coolify API token with read/write/delete abilities and a GlitchTip API
+token with org/team/project scopes; protect backups/access to it. The service
+creates GlitchTip projects and writes `GLITCHTIP_DSN`/`SENTRY_DSN` (public
+ingestion keys, not API tokens) into Coolify application environments; it
+skips documentation, Storybook, static landing and demo apps. Its state file
+`/var/lib/glitchtip-coolify-sync/state.json` contains DSNs and project
+metadata, not secrets. The client package `@infrastructure/glitchtip` is
+published to Verdaccio alongside `@infrastructure/pocket-id`.
+
 ## Not a risk, but worth knowing
 
 - `/etc/nixos` is **not** a git checkout. Pulling the GitHub repo into

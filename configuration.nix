@@ -79,6 +79,7 @@
       ./docker-cache.nix
       ./opencode.nix
       ./glitchtip.nix
+      ./glitchtip-coolify-sync.nix
       ./pocket-id.nix
       ./gitea-coolify-bridge.nix
       ./npm-registry.nix
@@ -200,6 +201,9 @@
     openid = {
       enable = true;
       clientId = "b37e2262-e7a7-49b2-9226-218bfd3b22de";
+      # Keep the local htpasswd admin usable as break-glass for npm publish;
+      # Pocket ID users still need the admins group.
+      authorizedGroups = [ "admins" "admin" ];
     };
   };
 
@@ -253,6 +257,14 @@
       enable = true;
       clientId = "82b32d04-1840-400b-b939-dcee825e2757";
     };
+  };
+
+  # Keep real Coolify applications assigned to GlitchTip projects (documentation,
+  # Storybook, static landing and demo apps are skipped). Tokens live in
+  # /var/lib/glitchtip-coolify-sync/env. See docs/glitchtip.md.
+  myGlitchtipCoolifySync = {
+    enable = true;
+    interval = "1min";
   };
 
   # Pocket ID identity provider (OIDC) for SSO. Loopback listener published
