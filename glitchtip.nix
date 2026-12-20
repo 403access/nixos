@@ -67,12 +67,42 @@ let
     GLITCHTIP_ENABLE_MCP = "False";
     GLITCHTIP_ENABLE_DUCKDB = "False";
   };
-  environment = baseEnvironment // cfg.extraEnvironment;
+  openidEnvironment = lib.optionalAttrs cfg.openid.enable {
+    GLITCHTIP_OIDC_PROVIDER_ID = cfg.openid.providerId;
+    GLITCHTIP_OIDC_NAME = cfg.openid.name;
+    GLITCHTIP_OIDC_CLIENT_ID = cfg.openid.clientId;
+    GLITCHTIP_OIDC_SERVER_URL = "${lib.removeSuffix "/" cfg.openid.providerHost}/.well-known/openid-configuration";
+    GLITCHTIP_OIDC_PKCE = if cfg.openid.pkce then "1" else "0";
+    GLITCHTIP_OIDC_BRAND = cfg.openid.brand;
+  };
+  environment = baseEnvironment // openidEnvironment // cfg.extraEnvironment;
   envLines = lib.concatStringsSep "\n" (
     lib.mapAttrsToList (name: value:
       "printf '%s=%s\\n' ${lib.escapeShellArg name} ${lib.escapeShellArg value}"
     ) environment
   );
+
+  # Keep the allauth SocialApp row in sync with the generated env file so an
+  # existing database keeps working after a rebuild or idempotent restart.
+  seedScript = ''
+    import os
+    from allauth.socialaccount.models import SocialApp
+    app, created = SocialApp.objects.update_or_create(
+        provider="openid_connect",
+        provider_id=os.environ["GLITCHTIP_OIDC_PROVIDER_ID"],
+        defaults={
+            "name": os.environ["GLITCHTIP_OIDC_NAME"],
+            "client_id": os.environ["GLITCHTIP_OIDC_CLIENT_ID"],
+            "secret": os.environ["GLITCHTIP_OIDC_CLIENT_SECRET"],
+            "settings": {
+                "server_url": os.environ["GLITCHTIP_OIDC_SERVER_URL"],
+                "oauth_pkce_enabled": os.environ["GLITCHTIP_OIDC_PKCE"] == "1",
+                "brand": os.environ["GLITCHTIP_OIDC_BRAND"],
+            },
+        },
+    )
+    print("GlitchTip OIDC app", app.id, "created" if created else "updated")
+  '';
 
   start = pkgs.writeShellScript "glitchtip-start" ''
     set -euo pipefail
@@ -100,6 +130,13 @@ let
 
     secret_key="$(${pkgs.coreutils}/bin/cat "${secretKeyFile}")"
     postgres_password="$(${pkgs.coreutils}/bin/cat "${postgresPasswordFile}")"
+    ${lib.optionalString cfg.openid.enable ''
+      if [ ! -s "${cfg.openid.clientSecretFile}" ]; then
+        echo "GlitchTip OpenID is enabled but ${cfg.openid.clientSecretFile} is missing." >&2
+        exit 1
+      fi
+      oidc_client_secret="$(${pkgs.coreutils}/bin/cat "${cfg.openid.clientSecretFile}")"
+    ''}
 
     (umask 077; {
       printf 'POSTGRES_DB=glitchtip\n'
@@ -112,12 +149,21 @@ let
     (umask 077; {
       printf 'SECRET_KEY=%s\n' "$secret_key"
       printf 'DATABASE_URL=postgres://glitchtip:%s@postgres:5432/glitchtip\n' "$postgres_password"
+      ${lib.optionalString cfg.openid.enable ''
+      printf 'GLITCHTIP_OIDC_CLIENT_SECRET=%s\n' "$oidc_client_secret"
+      ''}
       ${envLines}
     } > "${appEnvFile}")
     ${pkgs.coreutils}/bin/chown root:root "${appEnvFile}"
     ${pkgs.coreutils}/bin/chmod 0600 "${appEnvFile}"
 
-    exec ${compose} up -d --remove-orphans
+    ${lib.optionalString cfg.openid.enable ''
+      ${compose} up -d --wait --remove-orphans
+      ${compose} exec -T web python manage.py shell -c ${lib.escapeShellArg seedScript}
+    ''}
+    ${lib.optionalString (!cfg.openid.enable) ''
+      exec ${compose} up -d --remove-orphans
+    ''}
   '';
 in
 {
@@ -208,6 +254,74 @@ in
       description = "Valkey container image used for cache, sessions and the task queue.";
     };
 
+    subnet = lib.mkOption {
+      type = lib.types.str;
+      default = "172.31.241.0/24";
+      description = ''
+        IPv4 subnet for the compose `edge` bridge network. Keep it inside
+        `172.16.0.0/12` so Docker-originated HTTPS calls to Pocket ID
+        (`id.intern.olimo.me`) match the `pocket-id.nix` SSO hairpin NAT rule
+        and reach Caddy on `:8443` instead of Coolify's Traefik on `:443`.
+        Must not overlap another Docker network on the host.
+      '';
+    };
+
+    openid = {
+      enable = lib.mkEnableOption "Pocket ID OIDC login for GlitchTip";
+
+      providerHost = lib.mkOption {
+        type = lib.types.str;
+        default = "https://id.intern.olimo.me";
+        description = "Pocket ID issuer URL (without a trailing slash).";
+      };
+
+      clientId = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        description = "Pocket ID OIDC client ID for GlitchTip.";
+      };
+
+      clientSecretFile = lib.mkOption {
+        type = lib.types.str;
+        default = "${secretDir}/oidc_client_secret";
+        description = ''
+          Root-only file containing the Pocket ID OIDC client secret. It is
+          written into the root-only generated env file and seeded into
+          GlitchTip's SocialApp row; it is never copied into the Nix store.
+        '';
+      };
+
+      providerId = lib.mkOption {
+        type = lib.types.str;
+        default = "pocket-id";
+        description = ''
+          Unique allauth OIDC provider id. It becomes part of GlitchTip's
+          callback URL: `/accounts/oidc/<providerId>/login/callback/`.
+        '';
+      };
+
+      name = lib.mkOption {
+        type = lib.types.str;
+        default = "Pocket ID";
+        description = "Display name of the OIDC provider on the GlitchTip login page.";
+      };
+
+      brand = lib.mkOption {
+        type = lib.types.str;
+        default = "pocket-id";
+        description = "Brand hint shown on the GlitchTip login button.";
+      };
+
+      pkce = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Send PKCE (`S256`) with the authorize request. Keep this enabled and
+          enable PKCE on the matching Pocket ID client.
+        '';
+      };
+    };
+
     extraEnvironment = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = { };
@@ -229,6 +343,13 @@ in
     myServices.enable = lib.mkDefault true;
     virtualisation.docker.enable = lib.mkDefault true;
 
+    assertions = lib.optionals cfg.openid.enable [
+      {
+        assertion = cfg.openid.clientId != "";
+        message = "myGlitchtip.openid.clientId is required when myGlitchtip.openid.enable is true.";
+      }
+    ];
+
     systemd.services.glitchtip = {
       description = "GlitchTip error tracking (Docker)";
       wantedBy = [ "multi-user.target" ];
@@ -242,6 +363,7 @@ in
         GLITCHTIP_VALKEY_IMAGE = cfg.valkeyImage;
         GLITCHTIP_BIND_ADDRESS = cfg.bindAddress;
         GLITCHTIP_HOST_PORT = toString cfg.port;
+        GLITCHTIP_SUBNET = cfg.subnet;
         GLITCHTIP_POSTGRES_DIR = postgresDir;
         GLITCHTIP_UPLOADS_DIR = uploadsDir;
         GLITCHTIP_ENV_FILE = appEnvFile;

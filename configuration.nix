@@ -243,6 +243,10 @@
     bindAddress = "100.86.218.104";
     publicUrl = "https://glitchtip.intern.olimo.me";
     allowedHosts = [ "nixos.tail8e6471.ts.net" ];
+    openid = {
+      enable = true;
+      clientId = "82b32d04-1840-400b-b939-dcee825e2757";
+    };
   };
 
   # Pocket ID identity provider (OIDC) for SSO. Loopback listener published
