@@ -341,6 +341,12 @@ myGlitchtip = {
     clientId = "82b32d04-1840-400b-b939-dcee825e2757";
   };
 };
+
+# Assign real Coolify apps to GlitchTip projects (docs/storybook/static/demo skipped)
+myGlitchtipCoolifySync = {
+  enable = true;
+  interval = "1min";
+};
 ```
 
 The login page signs in through Pocket ID (`admins` group only, PKCE enabled).
@@ -349,8 +355,13 @@ registration is disabled. State, uploads, the generated `SECRET_KEY` and
 PostgreSQL password, and the root-only Pocket ID client secret
 (`secrets/oidc_client_secret`) live under `/var/lib/glitchtip` (`secrets/` is
 root-only, and PostgreSQL/Valkey are on an internal compose network with no
-published ports or egress). See [docs/glitchtip.md](docs/glitchtip.md) for
-configuration, Sentry DSN usage, SSO, email, backup, upgrades and
+published ports or egress). `myGlitchtipCoolifySync` automatically creates a
+GlitchTip project for every real Coolify app (skipping Docusaurus/Storybook/
+static landing/demo apps) and injects `GLITCHTIP_DSN`/`SENTRY_DSN` into its
+Coolify environment for production and previews. The shared client package is
+[`@infrastructure/glitchtip`](https://gitea.intern.olimo.me/infrastructure/glitchtip)
+in Verdaccio. See [docs/glitchtip.md](docs/glitchtip.md) for configuration,
+Sentry DSN usage, SSO, Coolify assignment, email, backup, upgrades and
 troubleshooting.
 
 ## Coolify

@@ -146,6 +146,65 @@ secret to `/var/lib/glitchtip/secrets/oidc_client_secret` (root, `0600`),
 update `myGlitchtip.openid.clientId` if the client ID changed, and restart
 `glitchtip.service`. The service start script reseeds the SocialApp row.
 
+## Coolify application assignment and SDK package
+
+`myGlitchtipCoolifySync` (`glitchtip-coolify-sync.nix`) reconciles Coolify
+applications into GlitchTip every minute. For every runnable application it
+creates a GlitchTip project under the `Infrastructure` organization
+(`infrastructure` slug, `default` team) and writes Coolify environment
+variables for both production and preview deployments:
+
+| Variable | Value |
+| --- | --- |
+| `GLITCHTIP_DSN` | Project DSN, e.g. `https://<key>@glitchtip.intern.olimo.me/<id>` |
+| `SENTRY_DSN` | Same DSN (compatibility alias for Sentry SDKs) |
+| `GLITCHTIP_ENVIRONMENT` | `production` or `preview` |
+| `GLITCHTIP_PROJECT` | GlitchTip project slug |
+
+Documentation, Storybook, static landing/marketing and demo applications are
+intentionally skipped: their app name contains `docs`, `documentation`,
+`docusaurus`, `storybook`, `website`, `landing`, `marketing` or `demo`, their
+build pack is `static`, or their repository path points at a docs/website
+directory. `GLITCHTIP_SYNC_EXCLUDE` and `GLITCHTIP_SYNC_INCLUDE` (comma-separated
+app names or UUIDs) override the heuristic. In the current fleet this assigns
+`managr`, `downlink`, `fritzbox-api`, `modular-ai-platform` and
+`domains-visualization`, while skipping `managr-docs`, `ui-storybook`,
+`stuttgart-uni-assistant` and `demo-compose`.
+
+Tokens live only at `/var/lib/glitchtip-coolify-sync/env` (root:root, `0600`):
+
+```bash
+COOLIFY_API_TOKEN=<Coolify token with read, write, delete abilities>
+GLITCHTIP_API_TOKEN=<GlitchTip API token with org/team/project scopes>
+# optional overrides:
+# GLITCHTIP_ORG_NAME=Infrastructure
+# GLITCHTIP_ORG_SLUG=infrastructure
+# GLITCHTIP_TEAM_SLUG=default
+# GLITCHTIP_SYNC_EXCLUDE=
+# GLITCHTIP_SYNC_INCLUDE=
+```
+
+The sync runner stores its last mapping in
+`/var/lib/glitchtip-coolify-sync/state.json` and removes managed variables from
+apps that are deleted or reclassified as documentation. It does not redeploy
+applications; new environment variables take effect on the next deployment.
+
+The client package is [`@infrastructure/glitchtip`](https://gitea.intern.olimo.me/infrastructure/glitchtip),
+published to Verdaccio. Install it with `npm install @infrastructure/glitchtip`
+(or `bun add @infrastructure/glitchtip`) and initialize it from the injected
+variables:
+
+```ts
+import { createGlitchTipFromEnv } from "@infrastructure/glitchtip";
+
+const glitchtip = createGlitchTipFromEnv(process.env);
+glitchtip?.installGlobalHandlers();
+```
+
+It is a zero-dependency Sentry-envelope client with exception/message capture,
+breadcrumbs, tags, user/contexts, `beforeSend`, global handlers, `wrapFetch`
+and `flush()`. See the repository README for the full API.
+
 ## How it runs
 
 `glitchtip.service` is a oneshot systemd unit that runs the module's start
@@ -197,6 +256,10 @@ running manual compose commands.
   secrets/oidc_client_secret Pocket ID OIDC client secret (root, 0600)
   secrets/glitchtip.env  generated GlitchTip env file (root, 0600)
   secrets/postgres.env   generated PostgreSQL env file (root, 0600)
+
+/var/lib/glitchtip-coolify-sync/
+  env                    Coolify + GlitchTip API tokens and sync options (root, 0600)
+  state.json             last Coolify app -> GlitchTip project mapping
 ```
 
 For a consistent backup, stop the service, copy `/var/lib/glitchtip` and start
@@ -224,6 +287,9 @@ sudo systemctl restart glitchtip
 sudo journalctl -u glitchtip -n 100 --no-pager
 sudo docker compose -f /var/lib/glitchtip/compose.yaml ps
 sudo docker compose -f /var/lib/glitchtip/compose.yaml logs -f web
+sudo systemctl status glitchtip-coolify-sync glitchtip-coolify-sync.timer
+sudo journalctl -u glitchtip-coolify-sync -n 100 --no-pager
+cat /var/lib/glitchtip-coolify-sync/state.json
 ```
 
 ## Upgrades
@@ -275,4 +341,6 @@ sudo systemctl start glitchtip
 | `out of shared memory` / lock errors | keep `max_locks_per_transaction=512` in the compose command and make sure the Postgres container was recreated |
 | Source map / upload errors | verify `/var/lib/glitchtip/uploads` is owned by `5000:5000` and writable |
 | No emails arrive | default `emailUrl` is `consolemail://` (logs only); configure `smtp://` via `myGlitchtip.emailUrl` or `extraEnvironment.EMAIL_URL` |
+| Coolify app not assigned a project | check `journalctl -u glitchtip-coolify-sync -n 100` and `state.json`; add the app name/UUID to `myGlitchtipCoolifySync` env file `GLITCHTIP_SYNC_INCLUDE`/`GLITCHTIP_SYNC_EXCLUDE` if the docs/demo heuristic is wrong |
+| Sync fails with 401/403 | `/var/lib/glitchtip-coolify-sync/env` tokens must be readable by root; Coolify token needs read/write/delete and GlitchTip token needs org/team/project scopes |
 | Tailscale clients cannot connect | check `ss -ltn | grep 8002` shows the Tailscale address (`100.86.218.104:8002`) and that `myGlitchtip.bindAddress` is set to it |
